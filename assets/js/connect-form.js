@@ -81,7 +81,7 @@ RB.connectForm = (function () {
   }
 
   /* True when the save can go ahead, with d.place set. False while it waits
-   * for the phone, or when it has asked for a reason. */
+   * for the phone, or when it has asked a question in the form. */
   function placeOk(f, form) {
     if (!fixDone) {
       UI.toast('Getting your location…');
@@ -90,20 +90,32 @@ RB.connectForm = (function () {
     }
     var need = M.placeFlag(d.schoolId, f.mode, f.date, fix);
     var why = form.querySelector('#place-why');
-    if (need && !f.placeReason) {
+    if (need && need.askPin && !f.pinChoice) {
+      why.innerHTML = '<div class="cx-step place-why is-pin"><h3>This school\'s location is not set yet. Are you at the school right now?</h3>' +
+        UI.choice('pinChoice', [
+          { value: 'yes', label: 'Yes, I am at the school', sub: 'Save where I am as the school\'s location' },
+          { value: 'no', label: 'No, I am not there', sub: 'Save the connect; set the location on a visit' }
+        ], null) + '</div>';
+      UI.bindChoices(why, function () {});
+      why.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      UI.toast('Tell us if you are at the school, then save again.');
+      return false;
+    }
+    if (need && need.flag && !f.placeReason) {
       why.innerHTML = '<div class="cx-step place-why"><h3>' + U.esc(
         need.flag === 'none' ? 'We could not get your location. Turn location on for this website, or tell us why.'
-        : need.flag === 'late' ? 'This visit is dated ' + U.fmtDate(f.date) + ', not today. Why is it being logged later?'
-        : 'You are about ' + need.km + ' km from where this school was pinned. Why?') + '</h3>' +
+        : need.flag === 'late' ? 'This connect is dated ' + U.fmtDate(f.date) + ', not today. Why is it being logged later?'
+        : 'You are about ' + need.km + ' km from the school. Why?') + '</h3>' +
         '<div class="field-row">' + UI.field('Reason', UI.select('placeReason', WHY, null, { placeholder: 'Select', required: true })) +
         UI.field('Details', '<input class="input" name="placeNote" placeholder="Optional, required for Other">') + '</div></div>';
       why.scrollIntoView({ block: 'center', behavior: 'smooth' });
       UI.toast('Tell us why, then save again.');
       return false;
     }
-    if (need && f.placeReason === 'Other' && !String(f.placeNote || '').trim()) { UI.toast('Write the reason.'); return false; }
+    if (need && need.flag && f.placeReason === 'Other' && !String(f.placeNote || '').trim()) { UI.toast('Write the reason.'); return false; }
     d.place = fix ? Object.assign({}, fix) : {};
-    if (need) Object.assign(d.place, need, { reason: f.placeReason === 'Other' ? f.placeNote.trim()
+    if (need && need.askPin && f.pinChoice === 'yes') d.place.pin = true;
+    if (need && need.flag) Object.assign(d.place, need, { reason: f.placeReason === 'Other' ? f.placeNote.trim()
       : f.placeReason + (f.placeNote ? ' - ' + f.placeNote.trim() : '') });
     return true;
   }

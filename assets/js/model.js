@@ -383,11 +383,13 @@ RB.model = (function () {
   }
 
   /* =========================================================== location ==== */
-  /* Where a connect was saved from: commercial.geo = {lat, lng, acc, at} plus,
-   * when the form had to ask, {flag, km, reason}. It sits inside `commercial`
-   * because the server stores that field as it is sent. A school has no map
-   * position of its own, so its first in-person visit saved on the day pins
-   * it, and later visits are measured against that pin. */
+  /* Where a connect was saved from: commercial.geo = {lat, lng, acc, at},
+   * plus {pin: true} on the connect that set the school's location, and
+   * {flag, km, reason} when the form had to ask why. It sits inside
+   * `commercial` because the server stores that field as it is sent.
+   * A school has no map position of its own: a salesperson standing at the
+   * school sets it once, by saying so on a connect; every connect after that
+   * is measured against it. */
   var GEO_AWAY_KM = 1;        // calibration: phone GPS in a city is often a few hundred metres off
   var GEO_SAME_SPOT_KM = 0.15;
   var IN_PERSON = /meeting|visit|demo/i;
@@ -401,45 +403,47 @@ RB.model = (function () {
     return 12742 * Math.asin(Math.sqrt(h));
   }
 
-  function schoolPin(schoolId, exceptId) {
+  /* The school's location: the first connect that set it. */
+  function schoolPin(schoolId) {
     var pin = null;
     RB.store.connects().forEach(function (c) {
       var g = placeOf(c);
-      if (c.schoolId !== schoolId || c.id === exceptId || !g || g.lat == null || g.flag ||
-          !IN_PERSON.test(c.mode || '')) return;
-      if (!pin || String(c.at) < String(pin.at)) pin = { lat: g.lat, lng: g.lng, at: c.at };
+      if (c.schoolId !== schoolId || !g || !g.pin || g.lat == null) return;
+      if (!pin || String(c.at) < String(pin.at)) pin = { lat: g.lat, lng: g.lng, at: c.at, by: c.by, id: c.id };
     });
     return pin;
   }
 
-  /* At save time: does this in-person connect need a reason? */
+  /* At save time: what the form has to ask before it saves.
+   *   {flag: 'none'}  location is off            -> a reason
+   *   {flag: 'late'}  dated another day          -> a reason
+   *   {askPin: true}  the school has no location -> "are you at the school?"
+   *   {flag: 'away'}  a visit over 1 km away     -> a reason
+   * null when nothing needs asking. */
   function placeFlag(schoolId, mode, dateISO, fix) {
-    if (!IN_PERSON.test(mode || '')) return null;
     if (!fix) return { flag: 'none' };
     if (dateISO && dateISO !== U.iso(U.today())) return { flag: 'late' };
     var pin = schoolId ? schoolPin(schoolId) : null;
-    if (!pin) return null;
+    if (!pin) return { askPin: true };
     var km = kmBetween(pin, fix);
-    return km > GEO_AWAY_KM ? { flag: 'away', km: Math.round(km * 10) / 10 } : null;
+    return IN_PERSON.test(mode || '') && km > GEO_AWAY_KM ? { flag: 'away', km: Math.round(km * 10) / 10 } : null;
   }
 
   /* For the dashboard and the Excel: what the location says about a connect. */
   function placeCheck(c) {
     var g = placeOf(c), inPerson = IN_PERSON.test(c.mode || '');
-    if (!g) return inPerson ? { label: 'Not recorded', bad: false } : null;   // saved before this existed
+    if (!g) return null;                                     // saved before this existed
     var out = { reason: g.reason || null, map: g.lat != null ? 'https://www.google.com/maps?q=' + g.lat + ',' + g.lng : null,
                 lat: g.lat, lng: g.lng, acc: g.acc };
     if (g.flag === 'none') return Object.assign(out, { label: 'No location', bad: true });
     if (g.flag === 'late') return Object.assign(out, { label: 'Logged later', bad: true });
-    if (g.flag === 'away') return Object.assign(out, { label: g.km + ' km from the school', km: g.km, bad: true });
-    if (!inPerson) return Object.assign(out, { label: 'Location saved', bad: false });
-    var pin = schoolPin(c.schoolId, c.id);
-    if (pin && pin.at < c.at) {
-      out.km = Math.round(kmBetween(pin, g) * 10) / 10;
-      Object.assign(out, out.km > GEO_AWAY_KM ? { label: out.km + ' km from the school', bad: true } : { label: 'At the school', bad: false });
-    } else {
-      Object.assign(out, { label: 'Pinned the school', bad: false });
-    }
+    if (g.pin) return Object.assign(out, { label: 'Set the school location', bad: false });
+    var pin = schoolPin(c.schoolId);
+    if (!pin || String(pin.at) > String(c.at)) return Object.assign(out, { label: 'School location not set', bad: false });
+    out.km = g.km != null ? g.km : Math.round(kmBetween(pin, g) * 10) / 10;
+    out.bad = inPerson && out.km > GEO_AWAY_KM;
+    out.label = out.km <= GEO_AWAY_KM ? 'At the school' : out.km + ' km from the school';
+    if (!inPerson) return out;
     // Several schools "visited" from one spot on one day is the pattern of a desk, not a market.
     var day = String(c.at || '').slice(0, 10);
     var same = U.uniq(RB.store.connects().filter(function (x) {

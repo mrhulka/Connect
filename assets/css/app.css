@@ -1193,6 +1193,7 @@ button.kpi:active, .jstep:active, .fitcard:active, .action-item:active { transfo
 .act-place a { color: var(--ink); font-weight: 600; }
 .place-why { padding: 12px 14px; border-radius: var(--r-md); background: var(--tint-red); border: 1px solid var(--tint-red-line); }
 .place-why h3 { font-size: 15px; }
+.place-why.is-pin { background: var(--tint-yellow); border-color: var(--tint-yellow-line); }
 .act-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; font-size: 12.5px; color: var(--ink-muted); }
 .act details { margin-top: 10px; }
 .act summary { list-style: none; display: inline-flex; cursor: pointer; }
