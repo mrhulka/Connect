@@ -382,6 +382,75 @@ RB.model = (function () {
       .sort(function (a, b) { return String(a.due || '9999').localeCompare(String(b.due || '9999')); });
   }
 
+  /* =========================================================== location ==== */
+  /* Where a connect was saved from: commercial.geo = {lat, lng, acc, at} plus,
+   * when the form had to ask, {flag, km, reason}. It sits inside `commercial`
+   * because the server stores that field as it is sent. A school has no map
+   * position of its own, so its first in-person visit saved on the day pins
+   * it, and later visits are measured against that pin. */
+  var GEO_AWAY_KM = 1;        // calibration: phone GPS in a city is often a few hundred metres off
+  var GEO_SAME_SPOT_KM = 0.15;
+  var IN_PERSON = /meeting|visit|demo/i;
+
+  function placeOf(c) { return (c && c.commercial && c.commercial.geo) || null; }
+
+  function kmBetween(a, b) {
+    var r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLng = (b.lng - a.lng) * r;
+    var h = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return 12742 * Math.asin(Math.sqrt(h));
+  }
+
+  function schoolPin(schoolId, exceptId) {
+    var pin = null;
+    RB.store.connects().forEach(function (c) {
+      var g = placeOf(c);
+      if (c.schoolId !== schoolId || c.id === exceptId || !g || g.lat == null || g.flag ||
+          !IN_PERSON.test(c.mode || '')) return;
+      if (!pin || String(c.at) < String(pin.at)) pin = { lat: g.lat, lng: g.lng, at: c.at };
+    });
+    return pin;
+  }
+
+  /* At save time: does this in-person connect need a reason? */
+  function placeFlag(schoolId, mode, dateISO, fix) {
+    if (!IN_PERSON.test(mode || '')) return null;
+    if (!fix) return { flag: 'none' };
+    if (dateISO && dateISO !== U.iso(U.today())) return { flag: 'late' };
+    var pin = schoolId ? schoolPin(schoolId) : null;
+    if (!pin) return null;
+    var km = kmBetween(pin, fix);
+    return km > GEO_AWAY_KM ? { flag: 'away', km: Math.round(km * 10) / 10 } : null;
+  }
+
+  /* For the dashboard and the Excel: what the location says about a connect. */
+  function placeCheck(c) {
+    var g = placeOf(c), inPerson = IN_PERSON.test(c.mode || '');
+    if (!g) return inPerson ? { label: 'Not recorded', bad: false } : null;   // saved before this existed
+    var out = { reason: g.reason || null, map: g.lat != null ? 'https://www.google.com/maps?q=' + g.lat + ',' + g.lng : null,
+                lat: g.lat, lng: g.lng, acc: g.acc };
+    if (g.flag === 'none') return Object.assign(out, { label: 'No location', bad: true });
+    if (g.flag === 'late') return Object.assign(out, { label: 'Logged later', bad: true });
+    if (g.flag === 'away') return Object.assign(out, { label: g.km + ' km from the school', km: g.km, bad: true });
+    if (!inPerson) return Object.assign(out, { label: 'Location saved', bad: false });
+    var pin = schoolPin(c.schoolId, c.id);
+    if (pin && pin.at < c.at) {
+      out.km = Math.round(kmBetween(pin, g) * 10) / 10;
+      Object.assign(out, out.km > GEO_AWAY_KM ? { label: out.km + ' km from the school', bad: true } : { label: 'At the school', bad: false });
+    } else {
+      Object.assign(out, { label: 'Pinned the school', bad: false });
+    }
+    // Several schools "visited" from one spot on one day is the pattern of a desk, not a market.
+    var day = String(c.at || '').slice(0, 10);
+    var same = U.uniq(RB.store.connects().filter(function (x) {
+      var h = placeOf(x);
+      return x.by === c.by && x.schoolId !== c.schoolId && h && h.lat != null && IN_PERSON.test(x.mode || '') &&
+        String(x.at || '').slice(0, 10) === day && kmBetween(g, h) <= GEO_SAME_SPOT_KM;
+    }).map(function (x) { return x.schoolId; })).length;
+    if (same) { out.label += ' · same spot as ' + same + ' other school' + (same === 1 ? '' : 's'); out.bad = true; }
+    return out;
+  }
+
   /* ============================================================== leads ==== */
   /* The Robobox Caller calls new schools; a call that is not a rejection or a
    * callback goes to the salespeople of the school's region. Matched on first
@@ -1846,7 +1915,7 @@ RB.model = (function () {
   return {
     V: V, STAGES: STAGES, KIT_BANDS: KIT_BANDS,
     salesYears: salesYears, currentSalesYear: currentSalesYear,
-    OFFERING_ALIAS: OFFERING_ALIAS, OFFERING_RETIRED: OFFERING_RETIRED, offeringOf: offeringOf, RANK: RANK, CLOSED: CLOSED, suggestStage: suggestStage, inPlay: inPlay, leads: leads, leadView: leadView, leadOwners: leadOwners, callerScore: callerScore, LEAD_ROUTE: LEAD_ROUTE, DIMENSIONS: DIMENSIONS,
+    OFFERING_ALIAS: OFFERING_ALIAS, OFFERING_RETIRED: OFFERING_RETIRED, offeringOf: offeringOf, RANK: RANK, CLOSED: CLOSED, suggestStage: suggestStage, inPlay: inPlay, placeFlag: placeFlag, placeCheck: placeCheck, kmBetween: kmBetween, leads: leads, leadView: leadView, leadOwners: leadOwners, callerScore: callerScore, LEAD_ROUTE: LEAD_ROUTE, DIMENSIONS: DIMENSIONS,
     connectsFor: connectsFor, view: view, views: views, invalidate: invalidate,
     tasks: tasks, calendar: calendar, scorecard: scorecard, RANGES: RANGES,
     funnel: funnel, commercialFunnel: commercialFunnel, groupBy: groupBy, rollup: rollup,

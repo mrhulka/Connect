@@ -633,6 +633,7 @@ RB.views = (function () {
           mine ? null : userName(c.by),
           // Imported rows carry a placeholder clock time, not a real one.
           c.origin !== 'import' && c.at ? c.at.slice(11, 16) : null].filter(Boolean).join(' · ')) + '</div>' +
+        placeLine(M.placeCheck(c)) +
         '<details><summary class="btn btn-sm">Next steps</summary><div class="act-next">' +
           '<div><span class="muted">Agreed: </span>' + U.esc(agreed) + '</div>' +
           (now ? '<div><span class="muted">' + (later ? 'Since then: ' : 'Now: ') + '</span>' + U.esc(now) + '</div>' : '') +
@@ -641,6 +642,15 @@ RB.views = (function () {
             (v && v.status === 'Open' ? '<button class="btn btn-dark btn-sm" data-log-opp="' + U.esc(o.id) + '">Log next connect</button>' : '') +
           '</div></div></details></li>';
     }).join('') + '</ul>';
+  }
+
+  /* Where the connect was saved from: a tag, the reason when one was asked
+   * for, and a link to the spot on a map. */
+  function placeLine(p) {
+    if (!p) return '';
+    return '<div class="act-place"><span class="tag' + (p.bad ? ' tag-red' : '') + '">' + U.esc(p.label) + '</span>' +
+      (p.reason ? ' <span class="small">' + U.esc(p.reason) + '</span>' : '') +
+      (p.map ? ' <a class="small" href="' + U.esc(p.map) + '" target="_blank" rel="noopener">Map</a>' : '') + '</div>';
   }
 
   function kv(k, v) { return '<dt>' + U.esc(k) + '</dt><dd>' + U.esc(v) + '</dd>'; }

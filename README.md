@@ -182,6 +182,20 @@ the CEO sees all of it. Sales can no longer pick Call on a
 New School Connect. The server's `opportunities.status` must accept `"Lead"`
 and `users.role` must accept `"caller"`.
 
+## Where a connect was saved
+
+The connect form takes the phone's position when it opens (the browser asks
+once) and saves it with the connect as `commercial.geo = {lat, lng, acc, at}`
+- inside `commercial` because the server stores that field as sent. Schools
+have no map position, so the first in-person visit (Meeting, School Visit,
+Demo) saved on the day pins the school. A later visit more than 1 km from the
+pin (`GEO_AWAY_KM` in model.js), one dated another day, or one with location
+off has to give a reason, saved as `flag`, `km`, `reason`. `M.placeCheck`
+turns that into the tag on the team day, the "Location flags" count, and the
+location columns of the Connects sheet in every Excel export; it also flags
+visits to several schools from one spot on one day. Calls, WhatsApp and email
+save the position but are not checked. The Robobox Caller's calls do not.
+
 ## Dropped deals
 
 A deal with `status: "Dropped"` was never real business. `store.js` leaves it

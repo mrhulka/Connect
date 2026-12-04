@@ -440,6 +440,8 @@ RB.ceo = (function () {
     var notCaller = function (r) { return ceo || r.user.role !== 'caller'; };
     var day = M.dayActivity(date, F.apply).filter(notCaller);
     var nextDay = U.addDays(date, 1);
+    var flagged = day.reduce(function (a, r) { return a.concat(r.done); }, [])
+      .filter(function (c) { var p = M.placeCheck(c); return p && p.bad; }).length;
     /* "What the team did" for everyone, or one person picked from the chips. */
     var mine = function (r) { return !dayWho || r.user.id === dayWho; };
     var lined = M.dayActivity(nextDay, F.apply).filter(notCaller).filter(mine).reduce(function (a, r) { return a.concat(r.planned); }, []);
@@ -518,6 +520,9 @@ RB.ceo = (function () {
                       value: U.count(U.sum(day, function (r) { return r.createdCount; })) }),
             UI.stat({ small: true, label: 'Business Moved',
                       value: U.money(U.sum(day, function (r) { return r.movedValue; })) }),
+            UI.stat({ small: true, label: 'Location flags',
+                      cls: flagged ? 'stat-red' : '', footBad: !!flagged,
+                      value: U.count(flagged), foot: flagged ? 'away, late or no location' : 'all visits check out' }),
             UI.stat({ small: true, label: 'Nobody logged',
                       value: U.count(day.filter(function (r) { return !r.done.length; }).length),
                       foot: day.filter(function (r) { return !r.done.length; })

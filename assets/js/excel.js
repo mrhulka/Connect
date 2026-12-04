@@ -214,7 +214,15 @@ RB.excel = (function () {
         { label: 'Notes', width: 48, get: function (c) { return c.notes; } },
         { label: 'Next Step', get: function (c) { return c.nextAction; } },
         { label: 'Next action due', type: 'date',
-          get: function (c) { return c.nextActionAt ? c.nextActionAt.slice(0, 10) : null; } }
+          get: function (c) { return c.nextActionAt ? c.nextActionAt.slice(0, 10) : null; } },
+        // Where it was saved from (see placeCheck in model.js).
+        { label: 'Location check', width: 30, get: function (c) { var p = RB.model.placeCheck(c); return p && p.label; } },
+        { label: 'Location reason', width: 34, get: function (c) { var p = RB.model.placeCheck(c); return p && p.reason; } },
+        { label: 'Km from school', type: 'number', get: function (c) { var p = RB.model.placeCheck(c); return p && p.km; } },
+        { label: 'Latitude', get: function (c) { var p = RB.model.placeCheck(c); return p && p.lat; } },
+        { label: 'Longitude', get: function (c) { var p = RB.model.placeCheck(c); return p && p.lng; } },
+        { label: 'GPS accuracy (m)', type: 'number', get: function (c) { var p = RB.model.placeCheck(c); return p && p.acc; } },
+        { label: 'Map', width: 40, get: function (c) { var p = RB.model.placeCheck(c); return p && p.map; } }
       ]
     };
   }

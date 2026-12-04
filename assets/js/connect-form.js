@@ -10,8 +10,16 @@ RB.connectForm = (function () {
     d = Object.assign({ kind: null, schoolId: null, opportunityId: null, contactId: null },
       preset || {});
     if (RB.auth.user().role === 'caller') return stepCall();
+    startFix();
     if (d.takeLead) return takeLead(d.takeLead);
-    if (d.opportunityId) { d.kind = 'Existing'; return stepConnect(); }
+    if (d.opportunityId) {
+      // Opened from a deal (a task's Connect button): the connect belongs to
+      // that deal's school - for its contacts, the saved record, and the
+      // location check against the school's pin.
+      var o = RB.store.opportunityById(d.opportunityId);
+      d.schoolId = d.schoolId || (o && o.schoolId) || null;
+      d.kind = 'Existing'; return stepConnect();
+    }
     if (d.schoolId) { d.kind = 'Existing'; return stepPickOpportunity(); }
     stepKind();
   }
@@ -51,6 +59,56 @@ RB.connectForm = (function () {
         });
       });
   }
+
+  /* ============================================ where it was saved ==== */
+  /* The phone's position is taken when the form opens and saved with the
+   * connect. An in-person visit saved away from the school, dated another
+   * day, or with location off has to say why before it saves. */
+  var fix = null, fixDone = true;
+  var WHY = ['Logging after leaving the school', 'Met them at another place', 'Phone location is wrong',
+             'Location is off on my phone', 'Other'];
+
+  function startFix() {
+    fix = null;
+    fixDone = !(navigator.geolocation && window.isSecureContext !== false);
+    if (fixDone) return;
+    navigator.geolocation.getCurrentPosition(function (p) {
+      fix = { lat: +p.coords.latitude.toFixed(6), lng: +p.coords.longitude.toFixed(6),
+              acc: Math.round(p.coords.accuracy), at: new Date().toISOString() };
+      fixDone = true;
+    }, function () { fixDone = true; }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+    setTimeout(function () { fixDone = true; }, 16000);
+  }
+
+  /* True when the save can go ahead, with d.place set. False while it waits
+   * for the phone, or when it has asked for a reason. */
+  function placeOk(f, form) {
+    if (!fixDone) {
+      UI.toast('Getting your location…');
+      setTimeout(function () { form.requestSubmit(); }, 800);
+      return false;
+    }
+    var need = M.placeFlag(d.schoolId, f.mode, f.date, fix);
+    var why = form.querySelector('#place-why');
+    if (need && !f.placeReason) {
+      why.innerHTML = '<div class="cx-step place-why"><h3>' + U.esc(
+        need.flag === 'none' ? 'We could not get your location. Turn location on for this website, or tell us why.'
+        : need.flag === 'late' ? 'This visit is dated ' + U.fmtDate(f.date) + ', not today. Why is it being logged later?'
+        : 'You are about ' + need.km + ' km from where this school was pinned. Why?') + '</h3>' +
+        '<div class="field-row">' + UI.field('Reason', UI.select('placeReason', WHY, null, { placeholder: 'Select', required: true })) +
+        UI.field('Details', '<input class="input" name="placeNote" placeholder="Optional, required for Other">') + '</div></div>';
+      why.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      UI.toast('Tell us why, then save again.');
+      return false;
+    }
+    if (need && f.placeReason === 'Other' && !String(f.placeNote || '').trim()) { UI.toast('Write the reason.'); return false; }
+    d.place = fix ? Object.assign({}, fix) : {};
+    if (need) Object.assign(d.place, need, { reason: f.placeReason === 'Other' ? f.placeNote.trim()
+      : f.placeReason + (f.placeNote ? ' - ' + f.placeNote.trim() : '') });
+    return true;
+  }
+
+  function placeField() { return d.place && Object.keys(d.place).length ? { geo: d.place } : {}; }
 
   /* ====================================================== CALLER ==== */
   /* The Robobox Caller's call to a new school: name, region, outcome. A
@@ -337,6 +395,7 @@ RB.connectForm = (function () {
         nextActionOwner: stopped ? null : f.nextActionOwner,
         nextActionAt: stopped ? null : f.nextDate + 'T11:00:00',
         at: f.date + 'T' + new Date().toTimeString().slice(0, 8),
+        commercial: placeField(),
         close: closed ? { status: closed, reason: f.lossReason || null, value: f.expectedValue ? Number(f.expectedValue) : null } : null
       });
     }
@@ -412,6 +471,7 @@ RB.connectForm = (function () {
       '</div>' +
 
       '<div id="close-wrap"></div>' +
+      '<div id="place-why"></div>' +
 
       '<div class="modal-actions">' +
       '<button type="submit" class="btn btn-primary btn-lg btn-block">' +
@@ -504,6 +564,7 @@ RB.connectForm = (function () {
           if (!f.mode) return UI.toast('Pick the type of connect.');
           if (!f.response) return UI.toast('Record the response.');
           if (!f.stage) return UI.toast('Set the pipeline stage.');
+          if (d.opportunityQueueIndex === 0 && !placeOk(f, this)) return;
 
           currentOppDraft.formData = f;
 
@@ -831,6 +892,7 @@ RB.connectForm = (function () {
       '</div>' +
 
       '<div id="close-wrap"></div>' +
+      '<div id="place-why"></div>' +
 
       '<div class="modal-actions">' +
       '<button type="submit" class="btn btn-primary btn-lg btn-block">' +
@@ -1040,6 +1102,7 @@ RB.connectForm = (function () {
     } else if (!f.nextAction || !f.nextActionOwner || !f.nextDate) {
       return UI.toast('Next action, owner and follow-up date are all required.');
     }
+    if (form && !placeOk(f, form)) return;
 
     // Create the school and opportunity now, so an abandoned form leaves nothing.
     if (d.school && !d.schoolId) d.schoolId = RB.store.addSchool(d.school).id;
@@ -1083,6 +1146,7 @@ RB.connectForm = (function () {
       nextActionOwner: stopped ? null : f.nextActionOwner,
       nextActionAt: stopped ? null : f.nextDate + 'T11:00:00',
       at: f.date + 'T' + new Date().toTimeString().slice(0, 8),
+      commercial: placeField(),
       // On Hold closes the deal too — it just closes it differently.
       close: closed
         ? {

@@ -71,4 +71,29 @@ assert.strictEqual(leadIds('sid'), 'L1'); assert.strictEqual(leadIds('ayush'), '
 assert.strictEqual(leadIds('gaurav'), '', 'a callback is not sent to sales');
 assert.strictEqual(leadIds('robobox'), 'L2', 'the callback is on the caller\'s list');
 assert.ok(M.views().every(v => v.opp.status !== 'Lead'), 'a lead is never a deal');
+
+/* Location: the first visit saved on the day pins a school; later visits are
+ * measured against the pin; visits to several schools from one spot are
+ * flagged; a reason given at save time is shown. */
+const A = { lat: 19.2183, lng: 72.9781 };          // the school
+const FAR = { lat: 19.2450, lng: 72.9781 };         // ~3 km north
+connects.push(
+  { id: 'G1', schoolId: 'S9', by: 'sid', mode: 'School Visit', at: '2026-12-01T10:00:00', commercial: { geo: A } },
+  { id: 'G2', schoolId: 'S9', by: 'sid', mode: 'Meeting', at: '2026-12-02T10:00:00', commercial: { geo: { lat: 19.2186, lng: 72.9784 } } },
+  { id: 'G3', schoolId: 'S9', by: 'sid', mode: 'Meeting', at: '2026-12-03T10:00:00', commercial: { geo: Object.assign({ flag: 'away', km: 3, reason: 'Logging after leaving the school' }, FAR) } },
+  { id: 'G4', schoolId: 'S8', by: 'sid', mode: 'Meeting', at: '2026-12-02T11:00:00', commercial: { geo: { lat: 19.2186, lng: 72.9784 } } },
+  { id: 'G5', schoolId: 'S9', by: 'sid', mode: 'Call', at: '2026-12-04T10:00:00', commercial: { geo: FAR } },
+  { id: 'G6', schoolId: 'S9', by: 'sid', mode: 'Meeting', at: '2026-11-01T10:00:00' });
+M.invalidate();
+const pc = id => M.placeCheck(connects.find(c => c.id === id));
+assert.strictEqual(pc('G1').label, 'Pinned the school');
+assert.ok(/^At the school · same spot as 1 other school$/.test(pc('G2').label) && pc('G2').bad, 'two schools from one spot on one day');
+assert.ok(pc('G3').bad && pc('G3').reason === 'Logging after leaving the school');
+assert.strictEqual(pc('G5').label, 'Location saved', 'a call is not a visit');
+assert.strictEqual(pc('G6').label, 'Not recorded', 'connects from before this are not flagged');
+assert.strictEqual(M.placeFlag('S9', 'Meeting', null, FAR).flag, 'away');
+assert.strictEqual(M.placeFlag('S9', 'Meeting', null, { lat: 19.2190, lng: 72.9790 }), null, 'within 1 km of the pin');
+assert.strictEqual(M.placeFlag('S9', 'Meeting', null, null).flag, 'none');
+assert.strictEqual(M.placeFlag('S7', 'Meeting', null, FAR), null, 'a school with no pin yet: this visit pins it');
+assert.strictEqual(M.placeFlag('S9', 'Call', null, null), null, 'calls are not checked');
 console.log('imported: all checks passed');
