@@ -18,7 +18,7 @@ RB.connectForm = (function () {
       // location check against the school's pin.
       var o = RB.store.opportunityById(d.opportunityId);
       d.schoolId = d.schoolId || (o && o.schoolId) || null;
-      d.kind = 'Existing'; return stepConnect();
+      d.kind = 'Existing'; return needPin() ? stepSchoolPin(stepConnect) : stepConnect();
     }
     if (d.schoolId) { d.kind = 'Existing'; return stepPickOpportunity(); }
     stepKind();
@@ -86,28 +86,32 @@ RB.connectForm = (function () {
     return (s && s.name) || '';
   }
 
-  /* Search the school on OpenStreetMap and pick it. Searches only on a tap:
-   * the free OSM search allows one request a second. */
-  function pinBox(why) {
-    why.innerHTML = '<div class="cx-step place-why is-pin"><h3>Set this school\'s location</h3>' +
-      '<p class="muted">Search the school on the map and pick it. This is done once; every connect after is checked against it.</p>' +
-      '<div class="pin-search"><input class="input" id="pin-q" type="search" value="' + U.esc(schoolName()) + '">' +
+  /* The school has no location yet (and none was picked in this connect). */
+  function needPin() { return !!M.placeFlag(d.schoolId, '', null, null, picked).askPin; }
+
+  /* OpenStreetMap search inside `host`: results to tap, a small map of the
+   * pick, and "use where I am" for a school not on the map. Searches on a
+   * tap or Enter, and once at the start when `query` is given - never per
+   * keystroke: the free OSM search allows one request a second. */
+  function mapSearch(host, query, onPick) {
+    host.innerHTML = '<div class="pin-search"><input class="input" id="pin-q" type="search" placeholder="School name and area" value="' + U.esc(query || '') + '">' +
       '<button type="button" class="btn btn-sm" id="pin-go">Search</button></div>' +
       '<div id="pin-list" class="pin-list"></div><div id="pin-map"></div>' +
-      '<button type="button" class="btn btn-ghost btn-sm" id="pin-here">Not on the map? Use where I am now</button></div>' +
-      '<div id="place-ask"></div>';
-    var q = why.querySelector('#pin-q'), list = why.querySelector('#pin-list');
+      '<button type="button" class="btn btn-ghost btn-sm" id="pin-here">Not on the map? Use where I am now</button>';
+    var q = host.querySelector('#pin-q'), list = host.querySelector('#pin-list');
     function show(p) {
       picked = p;
       list.innerHTML = '';
-      why.querySelector('#pin-map').innerHTML = '<p><b>' + U.esc(p.name) + '</b></p>' +
+      host.querySelector('#pin-map').innerHTML = '<p><b>' + U.esc(p.name) + '</b></p>' +
         '<iframe class="pin-map" loading="lazy" title="School on the map" src="https://www.openstreetmap.org/export/embed.html?bbox=' +
         (p.lng - 0.004) + ',' + (p.lat - 0.003) + ',' + (p.lng + 0.004) + ',' + (p.lat + 0.003) + '&layer=mapnik&marker=' + p.lat + ',' + p.lng + '"></iframe>' +
-        '<p class="muted">Wrong place? Search again. Right place? Save.</p>';
+        '<p class="muted">Wrong place? Search again.</p>';
+      if (onPick) onPick(p);
     }
     function go() {
+      if (!q.value.trim()) return UI.toast('Type the school name.');
       var near = fix ? '&viewbox=' + (fix.lng - 0.5) + ',' + (fix.lat + 0.5) + ',' + (fix.lng + 0.5) + ',' + (fix.lat - 0.5) : '';
-      list.innerHTML = '<p class="muted">Searching…</p>';
+      list.innerHTML = '<p class="muted">Searching the map…</p>';
       fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=in&limit=6' + near + '&q=' + encodeURIComponent(q.value.trim()))
         .then(function (r) { return r.json(); })
         .then(function (rows) {
@@ -123,18 +127,34 @@ RB.connectForm = (function () {
         })
         .catch(function () { list.innerHTML = '<p class="muted">The map search did not answer. Try again, or use where you are.</p>'; });
     }
-    why.querySelector('#pin-go').addEventListener('click', go);
+    host.querySelector('#pin-go').addEventListener('click', go);
     q.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go(); } });
-    why.querySelector('#pin-here').addEventListener('click', function () {
+    host.querySelector('#pin-here').addEventListener('click', function () {
       if (!fix) return UI.toast('Your location is not available. Turn location on for this website.');
       show({ lat: fix.lat, lng: fix.lng, name: 'Where ' + RB.auth.user().name + ' stood, ' + U.fmtDate(U.iso(U.today())), src: 'here' });
     });
+    if (query) go();
   }
 
-  /* Shown as the form opens, new school or existing, until the school has a location. */
-  function showPin(form) {
-    var why = form.querySelector('#place-why');
-    if (why && M.placeFlag(d.schoolId, '', null, null, picked).askPin) pinBox(why);
+  /* An existing school with no location: setting it is the first step. */
+  function stepSchoolPin(next) {
+    var s = RB.store.schoolById(d.schoolId) || {};
+    shell(s.name + ' · location',
+      '<div class="cx-step"><h3>First, set this school\'s location</h3>' +
+      '<p class="muted">Pick the school from the map results. This is done once; every connect after is checked against it.</p>' +
+      '<div id="loc"></div></div>' +
+      '<div class="modal-actions"><button type="button" id="loc-next" class="btn btn-primary btn-lg btn-block" disabled>Continue</button></div>',
+      function (host) {
+        var btn = host.querySelector('#loc-next');
+        mapSearch(host.querySelector('#loc'), [s.name, s.location].filter(Boolean).join(', '), function () { btn.disabled = false; });
+        btn.addEventListener('click', next);
+      });
+  }
+
+  /* Fallback at save, for any way into the form that skipped the steps above. */
+  function pinBox(why) {
+    why.innerHTML = '<div class="cx-step place-why is-pin"><h3>Set this school\'s location</h3><div id="loc"></div></div><div id="place-ask"></div>';
+    mapSearch(why.querySelector('#loc'), schoolName());
   }
 
   /* True when the save can go ahead, with d.place set. False while it waits
@@ -311,8 +331,9 @@ RB.connectForm = (function () {
       '<form id="f">' +
       '<div class="field-row">' +
       UI.field('School name', '<input class="input" name="name" required autofocus autocomplete="off" value="' + U.esc(pre.name || '') + '">') +
-      UI.field('Location', '<input class="input" name="location" required value="' + U.esc(pre.location || '') + '">') +
+      (needPin() ? '' : UI.field('Location', '<input class="input" name="location" required value="' + U.esc(pre.location || '') + '">')) +
       '</div>' +
+      (needPin() ? UI.field('Location on the map', '<div id="loc"></div><input type="hidden" name="location" value="' + U.esc(pre.location || '') + '">') : '') +
       '<div class="field-row">' +
       UI.field('Sales region', UI.select('region', V.region, pre.region || null, { placeholder: 'Select', required: true })) +
       UI.field('Board', UI.select('board', V.board, null, { placeholder: 'Select', required: true })) +
@@ -328,6 +349,11 @@ RB.connectForm = (function () {
       '</form>',
       function (host) {
         var f = host.querySelector('#f'), dupe = host.querySelector('#dupe');
+        var loc = host.querySelector('#loc');
+        // The area (the result minus its first part) is the school's location text.
+        if (loc) mapSearch(loc, pre.name ? [pre.name, pre.location].filter(Boolean).join(', ') : '', function (p) {
+          f.querySelector('[name=location]').value = p.src === 'osm' ? p.name.split(', ').slice(1, 3).join(', ') : (f.querySelector('#pin-q').value.trim());
+        });
         // A school exists once — warn before a second record is created.
         f.querySelector('[name=name]').addEventListener('input', U.debounce(function () {
           var t = this.value.trim();
@@ -353,6 +379,7 @@ RB.connectForm = (function () {
 
         f.addEventListener('submit', function (e) {
           e.preventDefault();
+          if (needPin()) return UI.toast('Search the school on the map and pick it.');
           var v = UI.values(this);
           d.school = {
             name: v.name, location: v.location, region: v.region, board: v.board,
@@ -553,7 +580,6 @@ RB.connectForm = (function () {
       '</form>',
       function (host) {
         var form = host.querySelector('#f');
-        if (d.opportunityQueueIndex === 0) showPin(form);
 
         function saveCurrentState() {
           currentOppDraft.formData = UI.values(form);
@@ -846,6 +872,7 @@ RB.connectForm = (function () {
 
   /* 2. Existing opportunity, or a new one at the same school. */
   function stepPickOpportunity() {
+    if (needPin()) return stepSchoolPin(stepPickOpportunity);
     var school = RB.store.schoolById(d.schoolId);
     var opps = RB.store.opportunitiesFor(d.schoolId).map(M.view)
       .filter(function (v) { return v.status === 'Open'; });
@@ -1064,7 +1091,6 @@ RB.connectForm = (function () {
 
         var form = host.querySelector('#f');
         wireFloor(form);
-        showPin(form);
         form.addEventListener('submit', function (e) {
           e.preventDefault();
           submit(UI.values(this), this);
