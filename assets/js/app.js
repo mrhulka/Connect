@@ -650,6 +650,8 @@ RB.app = (function () {
 
   /* ------------------------------------------------------------------ boot */
   function showLogin() {
+    var gate = document.getElementById('locgate');
+    if (gate) gate.hidden = true;
     document.getElementById('shell').hidden = true;
     document.getElementById('login').hidden = false;
     document.getElementById('login-user').innerHTML = RB.store.users().map(function (u) {
@@ -659,10 +661,59 @@ RB.app = (function () {
 
   function showShell() {
     document.getElementById('login').hidden = true;
-    document.getElementById('shell').hidden = false;
-    var h = (location.hash || '').replace('#/', '');
-    go(allowed(h) ? h : defaultRoute());
+    locationGate(function () {
+      document.getElementById('shell').hidden = false;
+      var h = (location.hash || '').replace('#/', '');
+      go(allowed(h) ? h : defaultRoute());
+    });
   }
+
+  /* Salespeople cannot use the app without sharing their location: a full
+   * screen stays up until the phone gives a position. Checked again each
+   * time the app comes back to the front, in case location was turned off. */
+  function locationGate(then, quiet) {
+    var u = RB.auth.user();
+    if (!u || u.role !== 'sales') return then();
+    var gate = document.getElementById('locgate');
+    if (!gate) {
+      gate = document.createElement('div');
+      gate.id = 'locgate'; gate.className = 'login'; gate.hidden = true;
+      gate.innerHTML = '<div class="login-card"><h2>Share your location</h2>' +
+        '<p class="login-sub">Robobox Connect needs your location to work. When your phone asks, tap <b>Allow</b>.</p>' +
+        '<p class="login-sub" id="locgate-msg"></p>' +
+        '<button type="button" class="btn btn-primary btn-lg btn-block" id="locgate-go">Share my location</button>' +
+        '<button type="button" class="btn btn-ghost btn-block" id="locgate-out">Sign out</button></div>';
+      document.body.appendChild(gate);
+      gate.querySelector('#locgate-out').addEventListener('click', function () {
+        Promise.resolve(RB.auth.signOut()).then(function () { current = null; showLogin(); });
+      });
+    }
+    var msg = gate.querySelector('#locgate-msg');
+    function block(text) {
+      document.getElementById('shell').hidden = true;
+      gate.hidden = false; msg.textContent = text;
+    }
+    function check() {
+      if (!navigator.geolocation) return block('This browser cannot share location. Open the app in Chrome or Safari.');
+      msg.textContent = 'Checking your location…';
+      if (!quiet) { document.getElementById('shell').hidden = true; gate.hidden = false; }
+      navigator.geolocation.getCurrentPosition(function () { gate.hidden = true; then(); }, function (e) {
+        block(e.code === 1
+          ? 'Location is blocked for this website. Tap the icon left of the web address → Permissions (or Site settings) → Location → Allow. Then tap Share my location.'
+          : 'Your phone could not find your location. Turn on Location (GPS) in your phone settings, then tap Share my location.');
+      }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 300000 });
+    }
+    gate.querySelector('#locgate-go').onclick = function () { quiet = false; check(); };
+    check();
+  }
+
+  // Back to the front: a salesperson who turned location off is stopped again.
+  document.addEventListener('visibilitychange', function () {
+    var shell = document.getElementById('shell');
+    if (document.visibilityState === 'visible' && RB.auth.user() && !shell.hidden) {
+      locationGate(function () { shell.hidden = false; }, true);
+    }
+  });
 
   function setTheme(next) {
     var flip = function () {
