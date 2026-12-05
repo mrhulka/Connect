@@ -186,14 +186,16 @@ and `users.role` must accept `"caller"`.
 
 The connect form takes the phone's position when it opens (the browser asks
 once) and saves it with the connect as `commercial.geo = {lat, lng, acc, at}`
-- inside `commercial` because the server stores that field as sent. Schools
-have no map position: the first time someone saves a connect at a school
-without one, the form asks "Are you at the school right now?"; a yes saves
-their position as the school's location (`pin: true` on that connect). Every
-connect after that is measured against it. Location is needed for every
-connect: with it off, or a connect dated another day, the form asks why. A
-visit (meeting, school visit, demo) more than 1 km from the school
-(`GEO_AWAY_KM` in model.js) asks why too; a call's distance is shown but not
+- inside `commercial` because the server stores that field as sent. A school
+with no location is searched on OpenStreetMap (Nominatim, one search per tap)
+inside the form and picked, or set to where the salesperson stands if it is
+not on the map; it is saved as `school: {lat, lng, name, src}` on that
+connect, and every connect after is measured against it (older connects with
+`pin: true` still count). Location is needed for every connect: with it off,
+or a connect dated another day, the form asks why. A visit (meeting, school
+visit, demo) more than 200 m from the school (`GEO_AWAY_KM` in model.js)
+asks "Are you away from the school?": yes asks why, no saves "Says they are
+at the school". A call's distance is shown but not
 questioned. `M.placeCheck` turns this into the tag on the team day, the
 "Location flags" count and the location columns of the Connects sheet in
 every Excel export, and flags visits to several schools from one spot on one

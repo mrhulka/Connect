@@ -62,14 +62,15 @@ RB.connectForm = (function () {
 
   /* ============================================ where it was saved ==== */
   /* The phone's position is taken when the form opens and saved with the
-   * connect. An in-person visit saved away from the school, dated another
-   * day, or with location off has to say why before it saves. */
-  var fix = null, fixDone = true;
+   * connect. A school with no location is first searched on OpenStreetMap
+   * and set. A visit saved over 200 m from the school asks if they are away,
+   * then why; location off or a connect dated another day also asks why. */
+  var fix = null, fixDone = true, picked = null;
   var WHY = ['Logging after leaving the school', 'Met them at another place', 'Phone location is wrong',
              'Location is off on my phone', 'Other'];
 
   function startFix() {
-    fix = null;
+    fix = null; picked = null;
     fixDone = !(navigator.geolocation && window.isSecureContext !== false);
     if (fixDone) return;
     navigator.geolocation.getCurrentPosition(function (p) {
@@ -80,6 +81,56 @@ RB.connectForm = (function () {
     setTimeout(function () { fixDone = true; }, 16000);
   }
 
+  function schoolName() {
+    var s = d.schoolId ? RB.store.schoolById(d.schoolId) : d.school;
+    return (s && s.name) || '';
+  }
+
+  /* Search the school on OpenStreetMap and pick it. Searches only on a tap:
+   * the free OSM search allows one request a second. */
+  function pinBox(why) {
+    why.innerHTML = '<div class="cx-step place-why is-pin"><h3>Set this school\'s location</h3>' +
+      '<p class="muted">Search the school on the map and pick it. This is done once; every connect after is checked against it.</p>' +
+      '<div class="pin-search"><input class="input" id="pin-q" type="search" value="' + U.esc(schoolName()) + '">' +
+      '<button type="button" class="btn btn-sm" id="pin-go">Search</button></div>' +
+      '<div id="pin-list" class="pin-list"></div><div id="pin-map"></div>' +
+      '<button type="button" class="btn btn-ghost btn-sm" id="pin-here">Not on the map? Use where I am now</button></div>' +
+      '<div id="place-ask"></div>';
+    var q = why.querySelector('#pin-q'), list = why.querySelector('#pin-list');
+    function show(p) {
+      picked = p;
+      list.innerHTML = '';
+      why.querySelector('#pin-map').innerHTML = '<p><b>' + U.esc(p.name) + '</b></p>' +
+        '<iframe class="pin-map" loading="lazy" title="School on the map" src="https://www.openstreetmap.org/export/embed.html?bbox=' +
+        (p.lng - 0.004) + ',' + (p.lat - 0.003) + ',' + (p.lng + 0.004) + ',' + (p.lat + 0.003) + '&layer=mapnik&marker=' + p.lat + ',' + p.lng + '"></iframe>' +
+        '<p class="muted">Wrong place? Search again. Right place? Save.</p>';
+    }
+    function go() {
+      var near = fix ? '&viewbox=' + (fix.lng - 0.5) + ',' + (fix.lat + 0.5) + ',' + (fix.lng + 0.5) + ',' + (fix.lat - 0.5) : '';
+      list.innerHTML = '<p class="muted">Searching…</p>';
+      fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=in&limit=6' + near + '&q=' + encodeURIComponent(q.value.trim()))
+        .then(function (r) { return r.json(); })
+        .then(function (rows) {
+          list.innerHTML = rows.length ? rows.map(function (r, i) {
+            return '<button type="button" class="pin-hit" data-i="' + i + '">' + U.esc(r.display_name) + '</button>';
+          }).join('') : '<p class="muted">Not found. Try a shorter name or the area, or use where you are.</p>';
+          list.querySelectorAll('[data-i]').forEach(function (b) {
+            b.addEventListener('click', function () {
+              var r = rows[+b.getAttribute('data-i')];
+              show({ lat: +(+r.lat).toFixed(6), lng: +(+r.lon).toFixed(6), name: r.display_name, src: 'osm' });
+            });
+          });
+        })
+        .catch(function () { list.innerHTML = '<p class="muted">The map search did not answer. Try again, or use where you are.</p>'; });
+    }
+    why.querySelector('#pin-go').addEventListener('click', go);
+    q.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+    why.querySelector('#pin-here').addEventListener('click', function () {
+      if (!fix) return UI.toast('Your location is not available. Turn location on for this website.');
+      show({ lat: fix.lat, lng: fix.lng, name: 'Where ' + RB.auth.user().name + ' stood, ' + U.fmtDate(U.iso(U.today())), src: 'here' });
+    });
+  }
+
   /* True when the save can go ahead, with d.place set. False while it waits
    * for the phone, or when it has asked a question in the form. */
   function placeOk(f, form) {
@@ -88,35 +139,40 @@ RB.connectForm = (function () {
       setTimeout(function () { form.requestSubmit(); }, 800);
       return false;
     }
-    var need = M.placeFlag(d.schoolId, f.mode, f.date, fix);
+    var need = M.placeFlag(d.schoolId, f.mode, f.date, fix, picked);
     var why = form.querySelector('#place-why');
-    if (need && need.askPin && !f.pinChoice) {
-      why.innerHTML = '<div class="cx-step place-why is-pin"><h3>This school\'s location is not set yet. Are you at the school right now?</h3>' +
-        UI.choice('pinChoice', [
-          { value: 'yes', label: 'Yes, I am at the school', sub: 'Save where I am as the school\'s location' },
-          { value: 'no', label: 'No, I am not there', sub: 'Save the connect; set the location on a visit' }
-        ], null) + '</div>';
-      UI.bindChoices(why, function () {});
+    if (need && need.askPin) {
+      if (!why.querySelector('#pin-q')) pinBox(why);
       why.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      UI.toast('Tell us if you are at the school, then save again.');
+      UI.toast('Set the school\'s location, then save again.');
       return false;
     }
-    if (need && need.flag && !f.placeReason) {
-      why.innerHTML = '<div class="cx-step place-why"><h3>' + U.esc(
+    if (need && need.flag && !why.querySelector('[name="placeReason"]')) {
+      var away = need.flag === 'away', host = why.querySelector('#place-ask') || why;
+      host.innerHTML = '<div class="cx-step place-why"><h3>' + U.esc(
         need.flag === 'none' ? 'We could not get your location. Turn location on for this website, or tell us why.'
         : need.flag === 'late' ? 'This connect is dated ' + U.fmtDate(f.date) + ', not today. Why is it being logged later?'
-        : 'You are about ' + need.km + ' km from the school. Why?') + '</h3>' +
-        '<div class="field-row">' + UI.field('Reason', UI.select('placeReason', WHY, null, { placeholder: 'Select', required: true })) +
+        : 'You are about ' + M.distText(need.km) + ' from the school. Are you away from the school?') + '</h3>' +
+        (away ? UI.choice('awayChoice', [
+          { value: 'away', label: 'Yes, I am away', sub: 'Tell us why' },
+          { value: 'here', label: 'No, I am at the school', sub: 'My phone\'s location is off' }
+        ], null) : '') +
+        '<div class="field-row" id="place-reason"' + (away ? ' hidden' : '') + '>' +
+        UI.field('Reason', UI.select('placeReason', WHY, null, { placeholder: 'Select' })) +
         UI.field('Details', '<input class="input" name="placeNote" placeholder="Optional, required for Other">') + '</div></div>';
-      why.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      UI.toast('Tell us why, then save again.');
+      UI.bindChoices(host, function (n, v) { host.querySelector('#place-reason').hidden = v !== 'away'; });
+      host.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      UI.toast(away ? 'Are you away from the school? Answer, then save again.' : 'Tell us why, then save again.');
       return false;
     }
-    if (need && need.flag && f.placeReason === 'Other' && !String(f.placeNote || '').trim()) { UI.toast('Write the reason.'); return false; }
+    var atSchool = need && need.flag === 'away' && f.awayChoice === 'here';
+    if (need && need.flag === 'away' && !f.awayChoice) { UI.toast('Are you away from the school?'); return false; }
+    if (need && need.flag && !atSchool && !f.placeReason) { UI.toast('Pick a reason.'); return false; }
+    if (need && need.flag && !atSchool && f.placeReason === 'Other' && !String(f.placeNote || '').trim()) { UI.toast('Write the reason.'); return false; }
     d.place = fix ? Object.assign({}, fix) : {};
-    if (need && need.askPin && f.pinChoice === 'yes') d.place.pin = true;
-    if (need && need.flag) Object.assign(d.place, need, { reason: f.placeReason === 'Other' ? f.placeNote.trim()
-      : f.placeReason + (f.placeNote ? ' - ' + f.placeNote.trim() : '') });
+    if (picked) d.place.school = picked;
+    if (need && need.flag) Object.assign(d.place, need, { reason: atSchool ? 'Says they are at the school'
+      : f.placeReason === 'Other' ? f.placeNote.trim() : f.placeReason + (f.placeNote ? ' - ' + f.placeNote.trim() : '') });
     return true;
   }
 

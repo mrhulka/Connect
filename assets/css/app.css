@@ -1194,6 +1194,13 @@ button.kpi:active, .jstep:active, .fitcard:active, .action-item:active { transfo
 .place-why { padding: 12px 14px; border-radius: var(--r-md); background: var(--tint-red); border: 1px solid var(--tint-red-line); }
 .place-why h3 { font-size: 15px; }
 .place-why.is-pin { background: var(--tint-yellow); border-color: var(--tint-yellow-line); }
+#place-ask:not(:empty) { margin-top: 12px; }
+#place-reason { margin-top: 10px; }
+.pin-search { display: flex; gap: 8px; margin: 10px 0; }
+.pin-search .input { flex: 1; min-width: 0; }
+.pin-list { display: grid; gap: 6px; }
+.pin-hit { text-align: left; padding: 10px 12px; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 13.5px; cursor: pointer; }
+.pin-map { width: 100%; height: 220px; border: 0; border-radius: var(--r-md); }
 .act-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; font-size: 12.5px; color: var(--ink-muted); }
 .act details { margin-top: 10px; }
 .act summary { list-style: none; display: inline-flex; cursor: pointer; }

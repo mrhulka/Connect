@@ -84,7 +84,10 @@ connects.push(
   { id: 'G3', schoolId: 'S9', by: 'sid', mode: 'Meeting', at: '2026-12-03T10:00:00', commercial: { geo: Object.assign({ flag: 'away', km: 3, reason: 'Logging after leaving the school' }, FAR) } },
   { id: 'G4', schoolId: 'S8', by: 'sid', mode: 'Meeting', at: '2026-12-02T11:00:00', commercial: { geo: { lat: 19.2186, lng: 72.9784 } } },
   { id: 'G5', schoolId: 'S9', by: 'sid', mode: 'Call', at: '2026-12-04T10:00:00', commercial: { geo: FAR } },
-  { id: 'G6', schoolId: 'S9', by: 'sid', mode: 'Meeting', at: '2026-11-01T10:00:00' });
+  { id: 'G6', schoolId: 'S9', by: 'sid', mode: 'Meeting', at: '2026-11-01T10:00:00' },
+  // S7's location searched on the map; a later visit 600 m away is flagged.
+  { id: 'G7', schoolId: 'S7', by: 'sid', mode: 'Call', at: '2026-12-01T09:00:00', commercial: { geo: Object.assign({ school: Object.assign({ name: 'S7 on OSM' }, A) }, FAR) } },
+  { id: 'G8', schoolId: 'S7', by: 'sid', mode: 'Meeting', at: '2026-12-02T09:00:00', commercial: { geo: { lat: 19.2237, lng: 72.9781, flag: 'away', km: 0.6, reason: 'Says they are at the school' } } });
 M.invalidate();
 const pc = id => M.placeCheck(connects.find(c => c.id === id));
 assert.strictEqual(pc('G0').label, 'School location not set', 'before anyone set it');
@@ -95,7 +98,12 @@ assert.ok(pc('G5').label === '3 km from the school' && !pc('G5').bad, 'a call fa
 assert.strictEqual(pc('G6'), null, 'connects from before this are not judged');
 assert.strictEqual(M.placeFlag('S9', 'Meeting', null, FAR).flag, 'away');
 assert.strictEqual(M.placeFlag('S9', 'Call', null, FAR), null, 'a call is not asked about distance');
-assert.strictEqual(M.placeFlag('S9', 'Meeting', null, { lat: 19.2190, lng: 72.9790 }), null, 'within 1 km');
+assert.strictEqual(M.placeFlag('S9', 'Meeting', null, { lat: 19.2190, lng: 72.9790 }), null, 'within 200 m');
+assert.strictEqual(M.placeFlag('S9', 'Meeting', null, { lat: 19.2228, lng: 72.9781 }).flag, 'away', '500 m is away');
 assert.strictEqual(M.placeFlag('S9', 'Call', null, null).flag, 'none', 'location is needed for every connect');
-assert.ok(M.placeFlag('S7', 'Meeting', null, FAR).askPin, 'a school with no location: ask if they are there');
+assert.ok(M.placeFlag('S6', 'Meeting', null, FAR).askPin, 'a school with no location: search it on the map');
+assert.ok(M.placeFlag('S6', 'Meeting', null, null).askPin, 'the map search comes first, even with location off');
+assert.strictEqual(M.placeFlag('S6', 'Meeting', null, FAR, A).flag, 'away', 'measured against the location just picked');
+assert.strictEqual(pc('G7').label, 'Set the school location · 3 km from the school');
+assert.ok(pc('G8').label === '600 m from the school' && pc('G8').bad && pc('G8').reason === 'Says they are at the school');
 console.log('imported: all checks passed');
