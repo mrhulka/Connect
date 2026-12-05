@@ -131,6 +131,12 @@ RB.connectForm = (function () {
     });
   }
 
+  /* Shown as the form opens, new school or existing, until the school has a location. */
+  function showPin(form) {
+    var why = form.querySelector('#place-why');
+    if (why && M.placeFlag(d.schoolId, '', null, null, picked).askPin) pinBox(why);
+  }
+
   /* True when the save can go ahead, with d.place set. False while it waits
    * for the phone, or when it has asked a question in the form. */
   function placeOk(f, form) {
@@ -547,6 +553,7 @@ RB.connectForm = (function () {
       '</form>',
       function (host) {
         var form = host.querySelector('#f');
+        if (d.opportunityQueueIndex === 0) showPin(form);
 
         function saveCurrentState() {
           currentOppDraft.formData = UI.values(form);
@@ -1057,6 +1064,7 @@ RB.connectForm = (function () {
 
         var form = host.querySelector('#f');
         wireFloor(form);
+        showPin(form);
         form.addEventListener('submit', function (e) {
           e.preventDefault();
           submit(UI.values(this), this);
