@@ -94,10 +94,10 @@ assert.strictEqual(pc('G0').label, 'School location not set', 'before anyone set
 assert.strictEqual(pc('G1').label, 'Set the school location');
 assert.ok(/^At the school · same spot as 1 other school$/.test(pc('G2').label) && pc('G2').bad, 'two schools from one spot on one day');
 assert.ok(pc('G3').bad && pc('G3').reason === 'Logging after leaving the school');
-assert.ok(pc('G5').label === '3 km from the school' && !pc('G5').bad, 'a call far away is shown, not flagged');
+assert.ok(pc('G5').label === '3 km from the school' && pc('G5').bad, 'a call far away is flagged too');
 assert.strictEqual(pc('G6'), null, 'connects from before this are not judged');
 assert.strictEqual(M.placeFlag('S9', 'Meeting', null, FAR).flag, 'away');
-assert.strictEqual(M.placeFlag('S9', 'Call', null, FAR), null, 'a call is not asked about distance');
+assert.strictEqual(M.placeFlag('S9', 'Call', null, FAR).flag, 'away', 'a call far away is asked too');
 assert.strictEqual(M.placeFlag('S9', 'Meeting', null, { lat: 19.2190, lng: 72.9790 }), null, 'within 200 m');
 assert.strictEqual(M.placeFlag('S9', 'Meeting', null, { lat: 19.2228, lng: 72.9781 }).flag, 'away', '500 m is away');
 assert.strictEqual(M.placeFlag('S9', 'Call', null, null).flag, 'none', 'location is needed for every connect');

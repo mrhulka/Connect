@@ -63,10 +63,10 @@ RB.connectForm = (function () {
   /* ============================================ where it was saved ==== */
   /* The phone's position is taken when the form opens and saved with the
    * connect. A school with no location is first searched on OpenStreetMap
-   * and set. A visit saved over 200 m from the school asks if they are away,
+   * and set. A connect saved over 200 m from the school asks if they are away,
    * then why; location off or a connect dated another day also asks why. */
   var fix = null, fixDone = true, picked = null;
-  var WHY = ['Logging after leaving the school', 'Met them at another place', 'Phone location is wrong',
+  var WHY = ['Logging after leaving the school', 'Met them at another place', 'Called or messaged from another place', 'Phone location is wrong',
              'Location is off on my phone', 'Other'];
 
   function startFix() {

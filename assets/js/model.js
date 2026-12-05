@@ -393,7 +393,6 @@ RB.model = (function () {
    * (Older connects carry {pin: true}: the spot the salesperson stood on.) */
   var GEO_AWAY_KM = 0.2;      // calibration: phone GPS indoors can be 50-100 m off; raise if honest visits get flagged
   var GEO_SAME_SPOT_KM = 0.15;
-  var IN_PERSON = /meeting|visit|demo/i;
 
   function placeOf(c) { return (c && c.commercial && c.commercial.geo) || null; }
 
@@ -420,7 +419,7 @@ RB.model = (function () {
    *   {askPin: true}  the school has no location -> search it on the map
    *   {flag: 'none'}  location is off            -> a reason
    *   {flag: 'late'}  dated another day          -> a reason
-   *   {flag: 'away'}  a visit over 200 m away    -> "are you away?", then a reason
+   *   {flag: 'away'}  any connect over 200 m away    -> "are you away?", then a reason
    * null when nothing needs asking. `pin` is a location just picked in the form. */
   function placeFlag(schoolId, mode, dateISO, fix, pin) {
     pin = pin || (schoolId ? schoolPin(schoolId) : null);
@@ -428,14 +427,14 @@ RB.model = (function () {
     if (!fix) return { flag: 'none' };
     if (dateISO && dateISO !== U.iso(U.today())) return { flag: 'late' };
     var km = kmBetween(pin, fix);
-    return IN_PERSON.test(mode || '') && km > GEO_AWAY_KM ? { flag: 'away', km: Math.round(km * 100) / 100 } : null;
+    return km > GEO_AWAY_KM ? { flag: 'away', km: Math.round(km * 100) / 100 } : null;
   }
 
   function distText(km) { return km < 1 ? Math.round(km * 1000) + ' m' : Math.round(km * 10) / 10 + ' km'; }
 
   /* For the dashboard and the Excel: what the location says about a connect. */
   function placeCheck(c) {
-    var g = placeOf(c), inPerson = IN_PERSON.test(c.mode || '');
+    var g = placeOf(c);
     if (!g) return null;                                     // saved before this existed
     var out = { reason: g.reason || null, map: g.lat != null ? 'https://www.google.com/maps?q=' + g.lat + ',' + g.lng : null,
                 lat: g.lat, lng: g.lng, acc: g.acc };
@@ -445,15 +444,14 @@ RB.model = (function () {
     var pin = schoolPin(c.schoolId);
     if (!pin || String(pin.at) > String(c.at)) return Object.assign(out, { label: 'School location not set', bad: false });
     out.km = g.km != null ? g.km : Math.round(kmBetween(pin, g) * 100) / 100;
-    out.bad = inPerson && out.km > GEO_AWAY_KM;
+    out.bad = out.km > GEO_AWAY_KM;
     out.label = (g.school ? 'Set the school location · ' : '') +
       (out.km <= GEO_AWAY_KM ? 'At the school' : distText(out.km) + ' from the school');
-    if (!inPerson) return out;
-    // Several schools "visited" from one spot on one day is the pattern of a desk, not a market.
+    // Several schools from one spot on one day is the pattern of a desk, not a market.
     var day = String(c.at || '').slice(0, 10);
     var same = U.uniq(RB.store.connects().filter(function (x) {
       var h = placeOf(x);
-      return x.by === c.by && x.schoolId !== c.schoolId && h && h.lat != null && IN_PERSON.test(x.mode || '') &&
+      return x.by === c.by && x.schoolId !== c.schoolId && h && h.lat != null &&
         String(x.at || '').slice(0, 10) === day && kmBetween(g, h) <= GEO_SAME_SPOT_KM;
     }).map(function (x) { return x.schoolId; })).length;
     if (same) { out.label += ' · same spot as ' + same + ' other school' + (same === 1 ? '' : 's'); out.bad = true; }
