@@ -106,6 +106,11 @@ assert.strictEqual(M.placeFlag('S9', 'Call', null, null).flag, 'none', 'location
 assert.ok(M.placeFlag('S6', 'Meeting', null, FAR).askPin, 'a school with no location: search it on the map');
 assert.ok(M.placeFlag('S6', 'Meeting', null, null).askPin, 'the map search comes first, even with location off');
 assert.strictEqual(M.placeFlag('S6', 'Meeting', null, FAR, A).flag, 'away', 'measured against the location just picked');
+// Coordinates on the school record itself win, whichever map they came from.
+schools.push(Object.assign({ id: 'S5', locationSource: 'ola' }, A));
+assert.strictEqual(M.placeFlag('S5', 'Meeting', null, { lat: 19.2186, lng: 72.9784 }), null, 'located by its own record');
+assert.strictEqual(M.placeFlag('S5', 'Meeting', null, FAR).flag, 'away');
+assert.strictEqual(M.schoolPin('S5').src, 'ola');
 assert.strictEqual(pc('G7').label, 'Set the school location · 3 km from the school');
 assert.ok(pc('G8').label === '600 m from the school' && pc('G8').bad && pc('G8').reason === 'Says they are at the school');
 console.log('imported: all checks passed');

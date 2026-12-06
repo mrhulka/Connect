@@ -325,7 +325,17 @@ RB.connectForm = (function () {
     if (need && need.flag && !atSchool && !f.placeReason) { UI.toast('Pick a reason.'); return false; }
     if (need && need.flag && !atSchool && f.placeReason === 'Other' && !String(f.placeNote || '').trim()) { UI.toast('Write the reason.'); return false; }
     d.place = fix ? Object.assign({}, fix) : {};
-    if (picked) d.place.school = picked;
+    if (picked) {
+      d.place.school = picked;
+      // The coordinates go on the school record too: a new school carries
+      // them when it is created; an existing one is re-sent with them. The
+      // server keeps them once it has lat/lng columns on schools, and drops
+      // them quietly until then (the connect above holds them either way).
+      var geo = { lat: picked.lat, lng: picked.lng, locationSource: picked.src };
+      if (!d.schoolId && d.school) Object.assign(d.school, geo);
+      var s = d.schoolId && RB.store.schoolById(d.schoolId);
+      if (s) { Object.assign(s, geo); RB.store.send({ type: 'school_add', school: s }).catch(function () {}); }
+    }
     if (need && need.flag) Object.assign(d.place, need, { reason: atSchool ? 'Says they are at the school'
       : f.placeReason === 'Other' ? f.placeNote.trim() : f.placeReason + (f.placeNote ? ' - ' + f.placeNote.trim() : '') });
     return true;

@@ -156,6 +156,8 @@ RB.excel = (function () {
       columns: [
         { label: 'School', get: function (v) { return v.school && v.school.name; } },
         { label: 'Location', get: function (v) { return v.school && v.school.location; } },
+        { label: 'School latitude', get: function (v) { var p = v.school && RB.model.schoolPin(v.school.id); return p ? p.lat : null; } },
+        { label: 'School longitude', get: function (v) { var p = v.school && RB.model.schoolPin(v.school.id); return p ? p.lng : null; } },
         { label: 'Region', get: function (v) { return v.school && v.school.region; } },
         { label: 'School type', get: function (v) { return v.school && v.school.board; } },
         { label: 'Students', type: 'number', get: function (v) { return v.school && v.school.students; } },

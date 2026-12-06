@@ -404,14 +404,18 @@ RB.model = (function () {
     return 12742 * Math.asin(Math.sqrt(h));
   }
 
-  /* The school's location: the first connect that set it. */
+  /* The school's location: on the school record (lat, lng) once the server
+   * keeps those columns, else the first connect that set it. Both are plain
+   * coordinates in our own data - no map provider is needed to read them. */
   function schoolPin(schoolId) {
+    var s = RB.store.schoolById(schoolId);
+    if (s && s.lat != null && s.lng != null) return { lat: +s.lat, lng: +s.lng, src: s.locationSource || null, at: '' };
     var pin = null;
     RB.store.connects().forEach(function (c) {
       var g = placeOf(c);
       var at = g && (g.school || (g.pin && g.lat != null && g));
       if (c.schoolId !== schoolId || !at) return;
-      if (!pin || String(c.at) < String(pin.at)) pin = { lat: at.lat, lng: at.lng, name: at.name, at: c.at, by: c.by, id: c.id };
+      if (!pin || String(c.at) < String(pin.at)) pin = { lat: at.lat, lng: at.lng, name: at.name, src: at.src || null, at: c.at, by: c.by, id: c.id };
     });
     return pin;
   }
@@ -1924,7 +1928,7 @@ RB.model = (function () {
   return {
     V: V, STAGES: STAGES, KIT_BANDS: KIT_BANDS,
     salesYears: salesYears, currentSalesYear: currentSalesYear,
-    OFFERING_ALIAS: OFFERING_ALIAS, OFFERING_RETIRED: OFFERING_RETIRED, offeringOf: offeringOf, RANK: RANK, CLOSED: CLOSED, suggestStage: suggestStage, inPlay: inPlay, placeFlag: placeFlag, placeCheck: placeCheck, distText: distText, kmBetween: kmBetween, leads: leads, leadView: leadView, leadOwners: leadOwners, callerScore: callerScore, LEAD_ROUTE: LEAD_ROUTE, DIMENSIONS: DIMENSIONS,
+    OFFERING_ALIAS: OFFERING_ALIAS, OFFERING_RETIRED: OFFERING_RETIRED, offeringOf: offeringOf, RANK: RANK, CLOSED: CLOSED, suggestStage: suggestStage, inPlay: inPlay, placeFlag: placeFlag, placeCheck: placeCheck, schoolPin: schoolPin, distText: distText, kmBetween: kmBetween, leads: leads, leadView: leadView, leadOwners: leadOwners, callerScore: callerScore, LEAD_ROUTE: LEAD_ROUTE, DIMENSIONS: DIMENSIONS,
     connectsFor: connectsFor, view: view, views: views, invalidate: invalidate,
     tasks: tasks, calendar: calendar, scorecard: scorecard, RANGES: RANGES,
     funnel: funnel, commercialFunnel: commercialFunnel, groupBy: groupBy, rollup: rollup,
