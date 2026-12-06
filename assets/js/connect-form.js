@@ -129,7 +129,7 @@ RB.connectForm = (function () {
   function olaPlaces(text) {
     var key = (window.RB_CONFIG || {}).olaMapsKey;
     if (!key) return Promise.resolve([]);
-    return fetch('https://api.olamaps.io/places/v1/textsearch?input=' + encodeURIComponent(text) +
+    return fetch('https://api.olamaps.io/places/v1/autocomplete?input=' + encodeURIComponent(text) +
       (fix ? '&location=' + fix.lat + ',' + fix.lng : '') + '&api_key=' + encodeURIComponent(key))
       .then(function (r) { return r.json(); })
       .then(function (j) {
