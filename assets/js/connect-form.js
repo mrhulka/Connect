@@ -95,6 +95,36 @@ RB.connectForm = (function () {
    * request a second). Many Indian schools are not on OpenStreetMap at all,
    * so any pick can be moved on the map, and a school that is not listed is
    * placed by searching its area and tapping the spot. */
+  /* Google Places, when a key is set in config.js on the server (never in
+   * the code repository). With Google on, the pin map is a Google map too:
+   * Google's terms do not allow its results on another company's map. */
+  function gkey() { return (window.RB_CONFIG || {}).googleMapsKey; }
+  var gmaps = null;
+  function loadGoogle() {
+    if (!gmaps) gmaps = new Promise(function (ok, no) {
+      window.__rbGoogle = function () { ok(window.google.maps); };
+      var js = document.createElement('script');
+      js.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(gkey()) +
+        '&v=weekly&loading=async&libraries=places&callback=__rbGoogle';
+      js.onerror = function () { gmaps = null; no(); };
+      document.head.appendChild(js);
+    });
+    return gmaps;
+  }
+  function googlePlaces(text) {
+    if (!gkey()) return Promise.resolve([]);
+    return loadGoogle().then(function (g) {
+      var req = { textQuery: text, fields: ['displayName', 'formattedAddress', 'location'], region: 'in', maxResultCount: 6 };
+      if (fix) req.locationBias = { lat: fix.lat, lng: fix.lng };
+      return g.places.Place.searchByText(req);
+    }).then(function (r) {
+      return (r.places || []).map(function (p) {
+        return { lat: +p.location.lat().toFixed(6), lng: +p.location.lng().toFixed(6), src: 'google',
+                 name: p.displayName + ', ' + p.formattedAddress };
+      });
+    }).catch(function () { return []; });
+  }
+
   function searchPlaces(text) {
     var t = encodeURIComponent(text);
     var photon = fetch('https://photon.komoot.io/api/?limit=8&lang=en' + (fix ? '&lat=' + fix.lat + '&lon=' + fix.lng : '') + '&q=' + t)
@@ -112,8 +142,8 @@ RB.connectForm = (function () {
       .then(function (rows) {
         return rows.map(function (r) { return { lat: +(+r.lat).toFixed(6), lng: +(+r.lon).toFixed(6), name: r.display_name, src: 'osm' }; });
       }).catch(function () { return []; });
-    return Promise.all([photon, nomi]).then(function (both) {
-      return both[0].concat(both[1]).filter(function (h, i, all) {   // the same place from both: keep the first
+    return Promise.all([googlePlaces(text), photon, nomi]).then(function (all3) {
+      return all3[0].concat(all3[1], all3[2]).filter(function (h, i, all) {   // the same place from both: keep the first
         return !all.slice(0, i).some(function (x) { return M.kmBetween(x, h) < 0.05; });
       }).slice(0, 8);
     });
@@ -139,7 +169,7 @@ RB.connectForm = (function () {
     box.innerHTML = '<div class="pin-map"></div><p class="muted">' +
       (withPin ? 'Not quite right? Drag the pin onto the school.' : 'Zoom in and tap the school on the map.') + '</p>';
     var el = box.firstChild;
-    loadLeaflet().then(function (L) {
+    var leafletMap = function () { return loadLeaflet().then(function (L) {
       var map = L.map(el).setView([at.lat, at.lng], zoom), pin = null;
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
         { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
@@ -152,7 +182,23 @@ RB.connectForm = (function () {
       }
       if (withPin) put([at.lat, at.lng], true);
       map.on('click', function (e) { put(e.latlng); });
-    }).catch(function () { box.innerHTML = '<p class="muted">The map did not load. Check the internet, then search again.</p>'; });
+    }); };
+    var googleMap = function () { return loadGoogle().then(function (g) {
+      // Map / Satellite switch: a school is often easier to spot from above.
+      var map = new g.Map(el, { center: { lat: at.lat, lng: at.lng }, zoom: zoom, clickableIcons: false,
+        streetViewControl: false, fullscreenControl: false, mapTypeControl: true }), pin = null;
+      var plain = function (ll) { return { lat: ll.lat(), lng: ll.lng() }; };
+      function put(ll, quiet) {
+        if (!pin) {
+          pin = new g.Marker({ position: ll, map: map, draggable: true });
+          pin.addListener('dragend', function () { onMove(plain(pin.getPosition())); });
+        } else pin.setPosition(ll);
+        if (!quiet) onMove(plain(pin.getPosition()));
+      }
+      if (withPin) put({ lat: at.lat, lng: at.lng }, true);
+      map.addListener('click', function (e) { put(e.latLng); });
+    }); };
+    (gkey() ? googleMap().catch(leafletMap) : leafletMap()).catch(function () { box.innerHTML = '<p class="muted">The map did not load. Check the internet, then search again.</p>'; });
   }
 
   function mapSearch(host, query, onPick) {
@@ -180,7 +226,8 @@ RB.connectForm = (function () {
         hits = rows;
         list.innerHTML = rows.length ? rows.map(function (r, i) {
           return '<button type="button" class="pin-hit" data-i="' + i + '">' + U.esc(r.name) + '</button>';
-        }).join('') : '<p class="muted">Not found. Search just the area (e.g. "Naupada Thane"), or pick it on the map.</p>';
+        }).join('') + (rows.some(function (r) { return r.src === 'google'; }) ? '<p class="muted small">Powered by Google</p>' : '')
+          : '<p class="muted">Not found. Search just the area (e.g. "Naupada Thane"), or pick it on the map.</p>';
         list.querySelectorAll('[data-i]').forEach(function (b) {
           b.addEventListener('click', function () { show(hits[+b.getAttribute('data-i')]); });
         });
@@ -417,7 +464,7 @@ RB.connectForm = (function () {
         var loc = host.querySelector('#loc');
         // The area (the result minus its first part) is the school's location text.
         if (loc) mapSearch(loc, pre.name ? [pre.name, pre.location].filter(Boolean).join(', ') : '', function (p) {
-          f.querySelector('[name=location]').value = p.src === 'osm' ? p.name.split(', ').slice(1, 3).join(', ') : (f.querySelector('#pin-q').value.trim());
+          f.querySelector('[name=location]').value = (p.src === 'osm' || p.src === 'google') ? p.name.split(', ').slice(1, 3).join(', ') : (f.querySelector('#pin-q').value.trim());
         });
         // A school exists once — warn before a second record is created.
         f.querySelector('[name=name]').addEventListener('input', U.debounce(function () {

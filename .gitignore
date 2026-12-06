@@ -1,2 +1,5 @@
 # Built on demand from CRM/ — generated output, not source.
 *.zip
+
+# Server-only settings (the Google Maps key). Never commit.
+config.js

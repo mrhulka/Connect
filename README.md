@@ -200,6 +200,19 @@ at the school". `M.placeCheck` turns this into the tag on the team day, the
 every Excel export, and flags connects at several schools from one spot on one
 day. The Robobox Caller's calls are not located.
 
+## Google Places (optional)
+
+The school-location search uses OpenStreetMap (Photon and Nominatim). With a
+Google Maps key it also searches Google Places, and the pin map becomes a
+Google map. The key lives only on the server, in `crm/config.js` (never in
+this public repository; `.gitignore` keeps it out):
+
+    window.RB_CONFIG = { googleMapsKey: 'AIza...' };
+
+Restrict the key in Google Cloud to the websites `therobobox.co/*` and
+`*.therobobox.co/*` and to the Maps JavaScript API and Places API (New). With
+no `config.js` the request 404s and Google stays off.
+
 ## Dropped deals
 
 A deal with `status: "Dropped"` was never real business. `store.js` leaves it
