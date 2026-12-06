@@ -125,6 +125,22 @@ RB.connectForm = (function () {
     }).catch(function () { return []; });
   }
 
+  /* Ola Maps place search, when olaMapsKey is set in config.js on the server. */
+  function olaPlaces(text) {
+    var key = (window.RB_CONFIG || {}).olaMapsKey;
+    if (!key) return Promise.resolve([]);
+    return fetch('https://api.olamaps.io/places/v1/textsearch?input=' + encodeURIComponent(text) +
+      (fix ? '&location=' + fix.lat + ',' + fix.lng : '') + '&api_key=' + encodeURIComponent(key))
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        return (j.predictions || j.results || []).filter(function (p) { return p.geometry && p.geometry.location; }).map(function (p) {
+          var ll = p.geometry.location;
+          return { lat: +(+ll.lat).toFixed(6), lng: +(+ll.lng).toFixed(6), src: 'ola',
+                   name: p.formatted_address ? [p.name, p.formatted_address].filter(Boolean).join(', ') : (p.description || p.name) };
+        });
+      }).catch(function () { return []; });
+  }
+
   function searchPlaces(text) {
     var t = encodeURIComponent(text);
     var photon = fetch('https://photon.komoot.io/api/?limit=8&lang=en' + (fix ? '&lat=' + fix.lat + '&lon=' + fix.lng : '') + '&q=' + t)
@@ -142,10 +158,10 @@ RB.connectForm = (function () {
       .then(function (rows) {
         return rows.map(function (r) { return { lat: +(+r.lat).toFixed(6), lng: +(+r.lon).toFixed(6), name: r.display_name, src: 'osm' }; });
       }).catch(function () { return []; });
-    return Promise.all([googlePlaces(text), photon, nomi]).then(function (all3) {
-      return all3[0].concat(all3[1], all3[2]).filter(function (h, i, all) {   // the same place from both: keep the first
+    return Promise.all([googlePlaces(text), olaPlaces(text), photon, nomi]).then(function (all) {
+      return all[0].concat(all[1], all[2], all[3]).filter(function (h, i, all) {   // the same place from both: keep the first
         return !all.slice(0, i).some(function (x) { return M.kmBetween(x, h) < 0.05; });
-      }).slice(0, 8);
+      }).slice(0, 10);
     });
   }
 
@@ -226,7 +242,8 @@ RB.connectForm = (function () {
         hits = rows;
         list.innerHTML = rows.length ? rows.map(function (r, i) {
           return '<button type="button" class="pin-hit" data-i="' + i + '">' + U.esc(r.name) + '</button>';
-        }).join('') + (rows.some(function (r) { return r.src === 'google'; }) ? '<p class="muted small">Powered by Google</p>' : '')
+        }).join('') + (rows.some(function (r) { return r.src === 'google'; }) ? '<p class="muted small">Powered by Google</p>' : '') +
+          (rows.some(function (r) { return r.src === 'ola'; }) ? '<p class="muted small">Results include Ola Maps</p>' : '')
           : '<p class="muted">Not found. Search just the area (e.g. "Naupada Thane"), or pick it on the map.</p>';
         list.querySelectorAll('[data-i]').forEach(function (b) {
           b.addEventListener('click', function () { show(hits[+b.getAttribute('data-i')]); });
@@ -464,7 +481,7 @@ RB.connectForm = (function () {
         var loc = host.querySelector('#loc');
         // The area (the result minus its first part) is the school's location text.
         if (loc) mapSearch(loc, pre.name ? [pre.name, pre.location].filter(Boolean).join(', ') : '', function (p) {
-          f.querySelector('[name=location]').value = (p.src === 'osm' || p.src === 'google') ? p.name.split(', ').slice(1, 3).join(', ') : (f.querySelector('#pin-q').value.trim());
+          f.querySelector('[name=location]').value = (p.src === 'osm' || p.src === 'google' || p.src === 'ola') ? p.name.split(', ').slice(1, 3).join(', ') : (f.querySelector('#pin-q').value.trim());
         });
         // A school exists once — warn before a second record is created.
         f.querySelector('[name=name]').addEventListener('input', U.debounce(function () {

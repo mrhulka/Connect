@@ -207,7 +207,9 @@ Google Maps key it also searches Google Places, and the pin map becomes a
 Google map. The key lives only on the server, in `crm/config.js` (never in
 this public repository; `.gitignore` keeps it out):
 
-    window.RB_CONFIG = { googleMapsKey: 'AIza...' };
+    window.RB_CONFIG = { googleMapsKey: 'AIza...', olaMapsKey: '...' };
+
+`olaMapsKey` adds Ola Maps (api.olamaps.io) place search; either key works alone.
 
 Restrict the key in Google Cloud to the websites `therobobox.co/*` and
 `*.therobobox.co/*` and to the Maps JavaScript API and Places API (New). With
