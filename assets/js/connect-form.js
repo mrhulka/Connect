@@ -89,49 +89,114 @@ RB.connectForm = (function () {
   /* The school has no location yet (and none was picked in this connect). */
   function needPin() { return !!M.placeFlag(d.schoolId, '', null, null, picked).askPin; }
 
-  /* OpenStreetMap search inside `host`: results to tap, a small map of the
-   * pick, and "use where I am" for a school not on the map. Searches on a
-   * tap or Enter, and once at the start when `query` is given - never per
-   * keystroke: the free OSM search allows one request a second. */
+  /* Place search on OpenStreetMap data, two ways at once: Photon matches
+   * partial and misspelt names, Nominatim matches full addresses. Searches on
+   * a tap or Enter, never per keystroke (the free services allow about one
+   * request a second). Many Indian schools are not on OpenStreetMap at all,
+   * so any pick can be moved on the map, and a school that is not listed is
+   * placed by searching its area and tapping the spot. */
+  function searchPlaces(text) {
+    var t = encodeURIComponent(text);
+    var photon = fetch('https://photon.komoot.io/api/?limit=8&lang=en' + (fix ? '&lat=' + fix.lat + '&lon=' + fix.lng : '') + '&q=' + t)
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        return (j.features || []).filter(function (f) { return f.properties.countrycode === 'IN'; }).map(function (f) {
+          var p = f.properties;
+          return { lat: +(+f.geometry.coordinates[1]).toFixed(6), lng: +(+f.geometry.coordinates[0]).toFixed(6), src: 'osm',
+                   name: U.uniq([p.name, p.street, p.district, p.locality, p.city, p.county, p.state].filter(Boolean)).join(', ') };
+        });
+      }).catch(function () { return []; });
+    var near = fix ? '&viewbox=' + (fix.lng - 0.5) + ',' + (fix.lat + 0.5) + ',' + (fix.lng + 0.5) + ',' + (fix.lat - 0.5) : '';
+    var nomi = fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=in&limit=6' + near + '&q=' + t)
+      .then(function (r) { return r.json(); })
+      .then(function (rows) {
+        return rows.map(function (r) { return { lat: +(+r.lat).toFixed(6), lng: +(+r.lon).toFixed(6), name: r.display_name, src: 'osm' }; });
+      }).catch(function () { return []; });
+    return Promise.all([photon, nomi]).then(function (both) {
+      return both[0].concat(both[1]).filter(function (h, i, all) {   // the same place from both: keep the first
+        return !all.slice(0, i).some(function (x) { return M.kmBetween(x, h) < 0.05; });
+      }).slice(0, 8);
+    });
+  }
+
+  var leaflet = null;
+  function loadLeaflet() {
+    if (!leaflet) leaflet = new Promise(function (ok, no) {
+      var css = document.createElement('link');
+      css.rel = 'stylesheet'; css.href = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css';
+      document.head.appendChild(css);
+      var js = document.createElement('script');
+      js.src = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js';
+      js.onload = function () { ok(window.L); };
+      js.onerror = function () { leaflet = null; no(); };
+      document.head.appendChild(js);
+    });
+    return leaflet;
+  }
+
+  /* A map in `box` centred on `at`; tapping it or dragging the pin calls onMove. */
+  function pinMap(box, at, zoom, withPin, onMove) {
+    box.innerHTML = '<div class="pin-map"></div><p class="muted">' +
+      (withPin ? 'Not quite right? Drag the pin onto the school.' : 'Zoom in and tap the school on the map.') + '</p>';
+    var el = box.firstChild;
+    loadLeaflet().then(function (L) {
+      var map = L.map(el).setView([at.lat, at.lng], zoom), pin = null;
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+        { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+      function put(ll, quiet) {
+        if (!pin) {
+          pin = L.marker(ll, { draggable: true }).addTo(map);
+          pin.on('dragend', function () { onMove(pin.getLatLng()); });
+        } else pin.setLatLng(ll);
+        if (!quiet) onMove(L.latLng(ll));
+      }
+      if (withPin) put([at.lat, at.lng], true);
+      map.on('click', function (e) { put(e.latlng); });
+    }).catch(function () { box.innerHTML = '<p class="muted">The map did not load. Check the internet, then search again.</p>'; });
+  }
+
   function mapSearch(host, query, onPick) {
     host.innerHTML = '<div class="pin-search"><input class="input" id="pin-q" type="search" placeholder="School name and area" value="' + U.esc(query || '') + '">' +
       '<button type="button" class="btn btn-sm" id="pin-go">Search</button></div>' +
       '<div id="pin-list" class="pin-list"></div><div id="pin-map"></div>' +
-      '<button type="button" class="btn btn-ghost btn-sm" id="pin-here">Not on the map? Use where I am now</button>';
-    var q = host.querySelector('#pin-q'), list = host.querySelector('#pin-list');
+      '<div class="pin-other"><button type="button" class="btn btn-ghost btn-sm" id="pin-tap">Not in the list? Pick it on the map</button>' +
+      '<button type="button" class="btn btn-ghost btn-sm" id="pin-here">Use where I am now</button></div>';
+    var q = host.querySelector('#pin-q'), list = host.querySelector('#pin-list'), box = host.querySelector('#pin-map'), hits = [];
+    var who = RB.auth.user().name, today = U.fmtDate(U.iso(U.today()));
+    function set(p) { picked = p; if (onPick) onPick(p); }
+    function moved(name, src) {
+      return function (ll) { set({ lat: +ll.lat.toFixed(6), lng: +ll.lng.toFixed(6), name: name, src: src }); };
+    }
     function show(p) {
-      picked = p;
       list.innerHTML = '';
-      host.querySelector('#pin-map').innerHTML = '<p><b>' + U.esc(p.name) + '</b></p>' +
-        '<iframe class="pin-map" loading="lazy" title="School on the map" src="https://www.openstreetmap.org/export/embed.html?bbox=' +
-        (p.lng - 0.004) + ',' + (p.lat - 0.003) + ',' + (p.lng + 0.004) + ',' + (p.lat + 0.003) + '&layer=mapnik&marker=' + p.lat + ',' + p.lng + '"></iframe>' +
-        '<p class="muted">Wrong place? Search again.</p>';
-      if (onPick) onPick(p);
+      set(p);
+      pinMap(box, p, 17, true, moved(p.name, p.src));
+      box.insertAdjacentHTML('afterbegin', '<p><b>' + U.esc(p.name) + '</b></p>');
     }
     function go() {
       if (!q.value.trim()) return UI.toast('Type the school name.');
-      var near = fix ? '&viewbox=' + (fix.lng - 0.5) + ',' + (fix.lat + 0.5) + ',' + (fix.lng + 0.5) + ',' + (fix.lat - 0.5) : '';
       list.innerHTML = '<p class="muted">Searching the map…</p>';
-      fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=in&limit=6' + near + '&q=' + encodeURIComponent(q.value.trim()))
-        .then(function (r) { return r.json(); })
-        .then(function (rows) {
-          list.innerHTML = rows.length ? rows.map(function (r, i) {
-            return '<button type="button" class="pin-hit" data-i="' + i + '">' + U.esc(r.display_name) + '</button>';
-          }).join('') : '<p class="muted">Not found. Try a shorter name or the area, or use where you are.</p>';
-          list.querySelectorAll('[data-i]').forEach(function (b) {
-            b.addEventListener('click', function () {
-              var r = rows[+b.getAttribute('data-i')];
-              show({ lat: +(+r.lat).toFixed(6), lng: +(+r.lon).toFixed(6), name: r.display_name, src: 'osm' });
-            });
-          });
-        })
-        .catch(function () { list.innerHTML = '<p class="muted">The map search did not answer. Try again, or use where you are.</p>'; });
+      searchPlaces(q.value.trim()).then(function (rows) {
+        hits = rows;
+        list.innerHTML = rows.length ? rows.map(function (r, i) {
+          return '<button type="button" class="pin-hit" data-i="' + i + '">' + U.esc(r.name) + '</button>';
+        }).join('') : '<p class="muted">Not found. Search just the area (e.g. "Naupada Thane"), or pick it on the map.</p>';
+        list.querySelectorAll('[data-i]').forEach(function (b) {
+          b.addEventListener('click', function () { show(hits[+b.getAttribute('data-i')]); });
+        });
+      });
     }
     host.querySelector('#pin-go').addEventListener('click', go);
     q.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+    host.querySelector('#pin-tap').addEventListener('click', function () {
+      // Start where the salesperson is, else at the first result (often the area), else Mumbai.
+      var at = fix || hits[0] || { lat: 19.076, lng: 72.8777 };
+      list.innerHTML = '';
+      pinMap(box, at, fix || hits[0] ? 16 : 11, false, moved('Pinned on the map by ' + who + ', ' + today, 'map'));
+    });
     host.querySelector('#pin-here').addEventListener('click', function () {
       if (!fix) return UI.toast('Your location is not available. Turn location on for this website.');
-      show({ lat: fix.lat, lng: fix.lng, name: 'Where ' + RB.auth.user().name + ' stood, ' + U.fmtDate(U.iso(U.today())), src: 'here' });
+      show({ lat: fix.lat, lng: fix.lng, name: 'Where ' + who + ' stood, ' + today, src: 'here' });
     });
     if (query) go();
   }
@@ -141,7 +206,7 @@ RB.connectForm = (function () {
     var s = RB.store.schoolById(d.schoolId) || {};
     shell(s.name + ' · location',
       '<div class="cx-step"><h3>First, set this school\'s location</h3>' +
-      '<p class="muted">Pick the school from the map results. This is done once; every connect after is checked against it.</p>' +
+      '<p class="muted">Pick the school from the results, or tap it on the map. This is done once; every connect after is checked against it.</p>' +
       '<div id="loc"></div></div>' +
       '<div class="modal-actions"><button type="button" id="loc-next" class="btn btn-primary btn-lg btn-block" disabled>Continue</button></div>',
       function (host) {
