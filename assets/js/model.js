@@ -1651,25 +1651,36 @@ RB.model = (function () {
 
     // kind names the rule, so a screen can group and mark them; problem is
     // the sentence a person reads.
-    function push(v, problem, action, kind) {
+    // why: the rule spelt out with this deal's own numbers, for the export.
+    function push(v, problem, action, kind, why) {
       if (seen[v.opp.id]) return;
       seen[v.opp.id] = true;
-      out.push({ v: v, problem: problem, action: action, kind: kind });
+      out.push({ v: v, problem: problem, action: action, kind: kind, why: why });
     }
+    var rs = function (n) { return U.money(n); };
+    var ago = function (iso) { var n = U.daysSince(iso.slice(0, 10)); return n + ' day' + (n === 1 ? '' : 's') + ' ago'; };
 
     U.sortBy(open, function (v) { return v.current || 0; }, 'desc').forEach(function (v) {
       var value = v.current || 0;
       if (value >= big && v.stageAge != null && v.stageAge > cfg.staleDays) {
-        push(v, 'High value, stuck ' + v.stageAge + ' days', 'Management connect this week', 'stuck');
+        push(v, 'High value, stuck ' + v.stageAge + ' days', 'Management connect this week', 'stuck',
+          'Worth ' + rs(value) + ' (a high-value deal is ' + rs(big) + ' or more) and has sat at "' + v.stage + '" for ' +
+          v.stageAge + ' days - over the ' + cfg.staleDays + '-day limit.');
       } else if (v.probability >= 70 && v.nextActionAt && v.nextActionAt.slice(0, 10) < today) {
-        push(v, 'Likely to close, follow-up overdue', 'Call today — ' + (v.nextAction || 'follow up'), 'overdue');
+        push(v, 'Likely to close, follow-up overdue', 'Call today — ' + (v.nextAction || 'follow up'), 'overdue',
+          'Probability ' + v.probability + '% (70% or more), but the follow-up "' + (v.nextAction || 'follow up') + '" was due ' +
+          U.fmtDate(v.nextActionAt.slice(0, 10)) + ' (' + ago(v.nextActionAt) + ') and has not been done.');
       } else if (value >= big && !v.nextAction) {
-        push(v, 'Large deal with no next action', 'Set the next action and a date', 'no-next');
+        push(v, 'Large deal with no next action', 'Set the next action and a date', 'no-next',
+          'Worth ' + rs(value) + ' (a high-value deal is ' + rs(big) + ' or more) and has no next action set.');
       } else if (v.expectedClosure && v.expectedClosure < today) {
-        push(v, 'Closure date passed, still open', 'Re-forecast or close it out', 'date-passed');
+        push(v, 'Closure date passed, still open', 'Re-forecast or close it out', 'date-passed',
+          'Expected to close by ' + U.fmtDate(v.expectedClosure.slice(0, 10)) + ' (' + ago(v.expectedClosure) + '), but it is still open.');
       } else if (fit && fit.score(v.school).score >= 70 && value >= big &&
         (v.daysSinceConnect == null || v.daysSinceConnect > 21)) {
-        push(v, 'Strategic school gone quiet', 'Reconnect — strong fit profile', 'quiet');
+        push(v, 'Strategic school gone quiet', 'Reconnect — strong fit profile', 'quiet',
+          'Strong-fit school (score ' + fit.score(v.school).score + ' of 100) worth ' + rs(value) + ', and ' +
+          (v.lastAt ? 'the last connect was ' + ago(v.lastAt) + ' (over 21 days).' : 'no one has connected with it yet.'));
       }
     });
     return out;

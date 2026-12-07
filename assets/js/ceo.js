@@ -227,6 +227,7 @@ RB.ceo = (function () {
         '<div class="att-title"><h3>' + U.count(items.length) + ' need attention</h3>' +
           '<small><b>' + U.esc(U.money(total)) + '</b> waiting on a decision</small></div>' +
         // id kept from the old strip, so the "see all" wiring is unchanged
+        '<button type="button" class="btn btn-sm" data-att-export="1">Export</button>' +
         '<button type="button" class="btn btn-sm att-all" id="att-strip">See all' + UI.icon('chevron') + '</button>' +
       '</div>' +
       '<div class="att-mix">' + ATT_ORDER.filter(function (k) { return counts[k]; }).map(function (k) {
@@ -243,18 +244,54 @@ RB.ceo = (function () {
   function bindAttention(host, items) {
     function all() { UI.drill('Needs Action', items.map(function (i) { return i.v; })); }
     host.querySelectorAll('[data-att-more]').forEach(function (b) { b.addEventListener('click', all); });
+    host.querySelectorAll('[data-att-export]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        RB.excel.downloadStyled('robobox-needs-attention', [attentionSheet(items), locationFlagSheet()],
+          { title: 'Robobox Connect', filters: F.describe() });
+      });
+    });
     return all;
   }
 
+  /* Every deal that needs attention, with the reason in its own numbers. */
   function attentionSheet(items) {
-    return { name: 'Needs Action', rows: items, columns: [
-      { label: 'School', get: function (i) { return i.v.school && i.v.school.name; } },
-      { label: 'Opportunity', get: function (i) { return i.v.opp.offering; } },
-      { label: 'Value', type: 'money', get: function (i) { return i.v.current; } },
-      { label: 'Problem', width: 34, get: function (i) { return i.problem; } },
-      { label: 'Next Step', width: 34, get: function (i) { return i.action; } },
-      { label: 'Owner', get: function (i) { return i.v.owner; } }
-    ] };
+    var user = function (id) { var u = id && RB.store.userById(id); return u ? u.name : id; };
+    return { name: 'Needs Action', rows: items,
+      note: 'Red: stuck or overdue. Amber: no next step or closure date passed. Grey: a strong-fit school gone quiet.',
+      tone: function (i) { return (ATT_KIND[i.kind] || {}).tone; },
+      columns: [
+        { label: 'Flag', get: function (i) { return (ATT_KIND[i.kind] || {}).label || i.problem; } },
+        { label: 'Why it was flagged', width: 60, get: function (i) { return i.why || i.problem; } },
+        { label: 'What to do', width: 30, get: function (i) { return i.action; } },
+        { label: 'School', get: function (i) { return i.v.school && i.v.school.name; } },
+        { label: 'Region', get: function (i) { return i.v.school && i.v.school.region; } },
+        { label: 'Board', get: function (i) { return i.v.school && i.v.school.board; } },
+        { label: 'Location', get: function (i) { return i.v.school && i.v.school.location; } },
+        { label: 'Opportunity', get: function (i) { return i.v.opp.offering; } },
+        { label: 'Stage', get: function (i) { return i.v.stage; } },
+        { label: 'Value', type: 'money', get: function (i) { return i.v.current; } },
+        { label: 'Probability %', type: 'number', get: function (i) { return i.v.probability; } },
+        { label: 'Expected closure', type: 'date', get: function (i) { return i.v.expectedClosure; } },
+        { label: 'Next action', get: function (i) { return i.v.nextAction; } },
+        { label: 'Next action due', type: 'date', get: function (i) { return i.v.nextActionAt; } },
+        { label: 'Days in stage', type: 'number', get: function (i) { return i.v.stageAge; } },
+        { label: 'Last connect', type: 'date', get: function (i) { return i.v.lastAt; } },
+        { label: 'Days since last connect', type: 'number', get: function (i) { return i.v.daysSinceConnect; } },
+        { label: 'Last connect by', get: function (i) { return i.v.last && user(i.v.last.by); } },
+        { label: 'Last connect type', get: function (i) { return i.v.last && i.v.last.mode; } },
+        { label: 'Last remarks', width: 40, get: function (i) { return i.v.remarks; } },
+        { label: 'Owner', get: function (i) { return i.v.owner; } }
+      ] };
+  }
+
+  /* Every connect whose location does not add up, newest first. */
+  function locationFlagSheet() {
+    var bad = RB.store.connects().filter(function (c) { var p = M.placeCheck(c); return p && p.bad; })
+      .sort(function (a, b) { return String(b.at || '').localeCompare(String(a.at || '')); });
+    return Object.assign(RB.excel.connectSheet('Location flags', bad), {
+      note: 'Visits saved over 200 m from the school, logged on a later day, or with location off - with the reason the salesperson gave.',
+      tone: function () { return 'red'; }
+    });
   }
 
   /* ====================================================== 1. BUSINESS ===== */

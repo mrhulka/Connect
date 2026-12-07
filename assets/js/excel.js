@@ -120,6 +120,84 @@ RB.excel = (function () {
     return ws;
   }
 
+  /* A formatted workbook: dark bold header, frozen header row, filters,
+   * wrapped long text, row colour by severity (sheet.tone(row) -> 'red' |
+   * 'amber' | 'grey'), and links that open. ExcelJS does the styling; it is
+   * loaded only when such an export is asked for. Without it (offline,
+   * blocked CDN) the plain workbook is downloaded instead. */
+  var exceljs = null;
+  function loadExcelJS() {
+    if (!exceljs) exceljs = new Promise(function (ok, no) {
+      var js = document.createElement('script');
+      js.src = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';
+      js.onload = function () { window.ExcelJS ? ok(window.ExcelJS) : no(); };
+      js.onerror = function () { exceljs = null; no(); };
+      document.head.appendChild(js);
+    });
+    return exceljs;
+  }
+  var FILL = { red: 'FFFDE2E1', amber: 'FFFEF3C7', grey: 'FFF1F1EF' };
+
+  function downloadStyled(filename, sheets, meta) {
+    if (window.RB && RB.PREVIEW) return download(filename, sheets, meta);
+    var plain = sheets;
+    sheets = sheets.map(stripMoney).filter(function (s) { return s.columns.length; });
+    loadExcelJS().then(function (X) {
+      var wb = new X.Workbook(), taken = {};
+      sheets.forEach(function (s) {
+        var ws = wb.addWorksheet(uniqueName(s.name, taken), { views: [{ state: 'frozen', ySplit: 4 }] });
+        ws.addRow([s.name + (meta && meta.title ? ' — ' + meta.title : '')]).font = { bold: true, size: 14 };
+        ws.addRow(['Exported ' + new Date().toLocaleString() + (meta && meta.filters ? '  ·  ' + meta.filters : '') +
+          '  ·  ' + s.rows.length + ' row' + (s.rows.length === 1 ? '' : 's')]).font = { italic: true, color: { argb: 'FF6B6B6B' } };
+        if (s.note) ws.addRow([s.note]).font = { color: { argb: 'FF6B6B6B' } }; else ws.addRow([]);
+        var head = ws.addRow(s.columns.map(function (c) { return c.label; }));
+        head.height = 30;
+        head.eachCell(function (cell) {
+          cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF26221B' } };
+          cell.alignment = { vertical: 'middle', wrapText: true };
+        });
+        s.rows.forEach(function (r) {
+          var fill = s.tone && FILL[s.tone(r)];
+          var row = ws.addRow(s.columns.map(function (c) {
+            var v = c.get(r);
+            if (v === null || v === undefined || v === '') return null;
+            if (c.type === 'date') {                     // a calendar date, not shifted by the time zone
+              var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v));
+              return m ? new Date(Date.UTC(+m[1], m[2] - 1, +m[3])) : String(v);
+            }
+            if (c.type) { var n = Number(v); return isNaN(n) ? null : n; }
+            v = String(v);
+            return /^https?:\/\//.test(v) ? { text: 'Open map', hyperlink: v } : v;
+          }));
+          row.eachCell({ includeEmpty: true }, function (cell, ci) {
+            var c = s.columns[ci - 1];
+            if (!c) return;
+            if (c.type) cell.numFmt = c.type === 'money' ? '"₹"#,##0' : c.type === 'percent' ? PCT
+              : c.type === 'date' ? 'dd mmm yyyy' : '#,##0';
+            cell.alignment = { vertical: 'top', wrapText: (c.width || 0) >= 30 };
+            if (cell.value && cell.value.hyperlink) cell.font = { color: { argb: 'FF1D4ED8' }, underline: true };
+            if (fill) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fill } };
+            cell.border = { bottom: { style: 'thin', color: { argb: 'FFE5E1D8' } } };
+          });
+        });
+        s.columns.forEach(function (c, i) {
+          var longest = s.rows.reduce(function (m, r) { var v = c.get(r); return Math.max(m, v == null ? 0 : String(v).length); }, c.label.length);
+          ws.getColumn(i + 1).width = c.width || Math.min(Math.max(longest + 2, 10), 40);
+        });
+        ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: s.columns.length } };
+      });
+      return wb.xlsx.writeBuffer();
+    }).then(function (buf) {
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      a.download = filename + '.xlsx';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+      RB.ui.toast('Downloaded ' + filename + '.xlsx');
+    }).catch(function () { download(filename, plain, meta); });
+  }
+
   function safeName(n) {
     return String(n).replace(/[\\\/\?\*\[\]:]/g, ' ').slice(0, 31);
   }
@@ -464,7 +542,7 @@ RB.excel = (function () {
     ]).concat(opts.last || []);
   }
 
-  return { download: download, workbook: workbook, opportunitySheet: opportunitySheet,
+  return { download: download, downloadStyled: downloadStyled, workbook: workbook, opportunitySheet: opportunitySheet,
            connectSheet: connectSheet, groupSheet: groupSheet,
            ownerRegionSheet: ownerRegionSheet, teamSheet: teamSheet, qualitySheet: qualitySheet };
 })();
