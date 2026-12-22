@@ -354,7 +354,7 @@ RB.views = (function () {
         (l.state === 'With sales' ? ' · ' + (mineToTake
           ? (others.length ? 'also with ' + U.esc(others.map(function (u) { return u.name; }).join(', ')) : 'yours')
           : 'with ' + U.esc(l.owners.map(function (u) { return u.name; }).join(' / ') || 'nobody yet')) : '') + '</small>' +
-      (l.last.notes ? '<small class="muted">' + U.esc(l.last.notes) + '</small>' : '') +
+      (M.userNotes(l.last) ? '<small class="muted">' + U.esc(M.userNotes(l.last)) + '</small>' : '') +
       '</div><div class="task-right">' +
       '<button class="btn btn-sm" data-open-school="' + U.esc(l.school.id) + '">School</button>' +
       (mineToTake ? '<button class="btn btn-dark btn-sm" data-take-lead="' + U.esc(l.lead.id) + '">Take lead</button>' : '') +
@@ -684,7 +684,7 @@ RB.views = (function () {
       (c.blocker && c.blocker !== 'None'
         ? '<div class="small"><span class="tag tag-red">' + U.esc(c.blocker) + '</span> ' +
           U.esc(c.blockerDetail || '') + '</div>' : '') +
-      (c.notes ? '<div class="tl-body">' + U.esc(c.notes) + '</div>' : '') +
+      (M.userNotes(c) ? '<div class="tl-body">' + U.esc(M.userNotes(c)) + '</div>' : '') +
       (c.nextAction ? '<div class="small muted" style="margin-top:5px">Next: ' + U.esc(c.nextAction) +
         (c.nextActionAt ? ' · ' + U.esc(U.fmtDate(c.nextActionAt.slice(0, 10))) : '') + '</div>' : '') +
       '</li>';

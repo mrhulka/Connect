@@ -635,7 +635,7 @@ RB.connectForm = (function () {
         nextActionOwner: stopped ? null : f.nextActionOwner,
         nextActionAt: stopped ? null : f.nextDate + 'T11:00:00',
         at: f.date + 'T' + new Date().toTimeString().slice(0, 8),
-        commercial: placeField(),
+        commercial: placeField(), notes: M.geoNote(d.place),
         close: closed ? { status: closed, reason: f.lossReason || null, value: f.expectedValue ? Number(f.expectedValue) : null } : null
       });
     }
@@ -1397,7 +1397,7 @@ RB.connectForm = (function () {
       nextActionOwner: stopped ? null : f.nextActionOwner,
       nextActionAt: stopped ? null : f.nextDate + 'T11:00:00',
       at: f.date + 'T' + new Date().toTimeString().slice(0, 8),
-      commercial: placeField(),
+      commercial: placeField(), notes: M.geoNote(d.place),
       // On Hold closes the deal too — it just closes it differently.
       close: closed
         ? {

@@ -395,7 +395,53 @@ RB.model = (function () {
   var GEO_SAME_SPOT_KM = 0.15;
   var REMOTE = /call|whatsapp|email/i;   // distance is shown, never questioned
 
-  function placeOf(c) { return (c && c.commercial && c.commercial.geo) || null; }
+  /* The live server drops `commercial`, so the location also travels in the
+   * connect's `notes` (which it keeps, and which salespeople's connects never
+   * use) as one short coded line: "geo:" + compact JSON, at most 230
+   * characters - the longest free text the server is known to keep.
+   *   a,o lat,lng  c accuracy (m)  t time  s [lat,lng,source] the school's
+   *   location set on this connect  p pin (older)  f flag  k km  r reason */
+  var GEO_NOTE = 'geo:', NOTE_MAX = 230;
+  function geoNote(g) {
+    if (!g || !Object.keys(g).length) return null;
+    var o = {};
+    if (g.lat != null) { o.a = g.lat; o.o = g.lng; }
+    if (g.acc != null) o.c = g.acc;
+    if (g.at) o.t = String(g.at).slice(0, 16);
+    if (g.school) o.s = [g.school.lat, g.school.lng, g.school.src || null];
+    if (g.pin) o.p = 1;
+    if (g.flag) o.f = g.flag;
+    if (g.km != null) o.k = g.km;
+    var text = GEO_NOTE + JSON.stringify(o);
+    if (g.reason) {
+      // the reason takes whatever room is left; a long one is cut, never the coordinates
+      var room = NOTE_MAX - text.length - 8;
+      o.r = String(g.reason).slice(0, Math.max(0, room));
+      text = GEO_NOTE + JSON.stringify(o);
+    }
+    return text.length <= NOTE_MAX ? text : null;
+  }
+  function geoFromNote(notes) {
+    if (typeof notes !== 'string' || notes.indexOf(GEO_NOTE) !== 0) return null;
+    try {
+      var o = JSON.parse(notes.slice(GEO_NOTE.length)), g = {};
+      if (o.a != null) { g.lat = +o.a; g.lng = +o.o; }
+      if (o.c != null) g.acc = o.c;
+      if (o.t) g.at = o.t;
+      if (o.s) g.school = { lat: +o.s[0], lng: +o.s[1], src: o.s[2] || null };
+      if (o.p) g.pin = true;
+      if (o.f) g.flag = o.f;
+      if (o.k != null) g.km = o.k;
+      if (o.r) g.reason = o.r;
+      return g;
+    } catch (e) { return null; }
+  }
+  /* The note a person wrote, never the coded location line. */
+  function userNotes(c) { return c && c.notes && !geoFromNote(c.notes) ? c.notes : null; }
+  function placeOf(c) {
+    if (!c) return null;
+    return (c.commercial && c.commercial.geo) || geoFromNote(c.notes);
+  }
 
   function kmBetween(a, b) {
     var r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLng = (b.lng - a.lng) * r;
@@ -1939,7 +1985,7 @@ RB.model = (function () {
   return {
     V: V, STAGES: STAGES, KIT_BANDS: KIT_BANDS,
     salesYears: salesYears, currentSalesYear: currentSalesYear,
-    OFFERING_ALIAS: OFFERING_ALIAS, OFFERING_RETIRED: OFFERING_RETIRED, offeringOf: offeringOf, RANK: RANK, CLOSED: CLOSED, suggestStage: suggestStage, inPlay: inPlay, placeFlag: placeFlag, placeCheck: placeCheck, schoolPin: schoolPin, distText: distText, kmBetween: kmBetween, leads: leads, leadView: leadView, leadOwners: leadOwners, callerScore: callerScore, LEAD_ROUTE: LEAD_ROUTE, DIMENSIONS: DIMENSIONS,
+    OFFERING_ALIAS: OFFERING_ALIAS, OFFERING_RETIRED: OFFERING_RETIRED, offeringOf: offeringOf, RANK: RANK, CLOSED: CLOSED, suggestStage: suggestStage, inPlay: inPlay, placeFlag: placeFlag, placeCheck: placeCheck, geoNote: geoNote, geoFromNote: geoFromNote, userNotes: userNotes, schoolPin: schoolPin, distText: distText, kmBetween: kmBetween, leads: leads, leadView: leadView, leadOwners: leadOwners, callerScore: callerScore, LEAD_ROUTE: LEAD_ROUTE, DIMENSIONS: DIMENSIONS,
     connectsFor: connectsFor, view: view, views: views, invalidate: invalidate,
     tasks: tasks, calendar: calendar, scorecard: scorecard, RANGES: RANGES,
     funnel: funnel, commercialFunnel: commercialFunnel, groupBy: groupBy, rollup: rollup,

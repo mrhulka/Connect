@@ -113,4 +113,23 @@ assert.strictEqual(M.placeFlag('S5', 'Meeting', null, FAR).flag, 'away');
 assert.strictEqual(M.schoolPin('S5').src, 'ola');
 assert.strictEqual(pc('G7').label, 'Set the school location · 3 km from the school');
 assert.ok(pc('G8').label === '600 m from the school' && pc('G8').bad && pc('G8').reason === 'Says they are at the school');
+// The server drops `commercial`: the location travels in `notes` and reads back the same.
+const placeG = { lat: 19.2237, lng: 72.9781, acc: 18, at: '2026-12-22T10:15:00.000Z',
+  school: { lat: 19.2183, lng: 72.9781, name: 'S4 on Ola', src: 'ola' }, flag: 'away', km: 0.6, reason: 'Met them at another place' };
+const note = M.geoNote(placeG);
+assert.ok(note.startsWith('geo:') && note.length <= 230, 'a short coded line');
+const back = M.geoFromNote(note);
+assert.deepStrictEqual([back.lat, back.lng, back.acc, back.flag, back.km, back.reason, back.school.lat, back.school.src],
+  [19.2237, 72.9781, 18, 'away', 0.6, 'Met them at another place', 19.2183, 'ola']);
+const long = M.geoNote(Object.assign({}, placeG, { reason: 'x'.repeat(500) }));
+assert.ok(long.length <= 230 && M.geoFromNote(long).lat === 19.2237, 'a long reason is cut, never the coordinates');
+connects.push(
+  { id: 'N1', schoolId: 'S4', by: 'sid', mode: 'Call', at: '2026-12-22T10:00:00', notes: M.geoNote({ lat: 19.2183, lng: 72.9781, school: { lat: 19.2183, lng: 72.9781, src: 'osm' } }) },
+  { id: 'N2', schoolId: 'S4', by: 'sid', mode: 'Meeting', at: '2026-12-22T11:00:00', commercial: null, notes: note });
+M.invalidate();
+assert.strictEqual(pc('N1').label, 'Set the school location · At the school', 'read from notes alone');
+assert.ok(pc('N2').bad && pc('N2').label.endsWith('600 m from the school') && pc('N2').reason === 'Met them at another place', pc('N2').label);
+assert.strictEqual(M.schoolPin('S4').src, 'osm', 'the school location survives in notes');
+assert.strictEqual(M.userNotes(connects.find(c => c.id === 'N2')), null, 'the coded line is never shown as a note');
+assert.strictEqual(M.userNotes({ notes: 'Principal on leave till Monday' }), 'Principal on leave till Monday');
 console.log('imported: all checks passed');

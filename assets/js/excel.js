@@ -291,7 +291,7 @@ RB.excel = (function () {
         { label: 'Negotiated', type: 'money', get: function (c) { return c.commercial && c.commercial.negotiated; } },
         { label: 'Blocker', get: function (c) { return c.blocker; } },
         { label: 'Blocker detail', width: 34, get: function (c) { return c.blockerDetail; } },
-        { label: 'Notes', width: 48, get: function (c) { return c.notes; } },
+        { label: 'Notes', width: 48, get: function (c) { return RB.model.userNotes(c); } },
         { label: 'Next Step', get: function (c) { return c.nextAction; } },
         { label: 'Next action due', type: 'date',
           get: function (c) { return c.nextActionAt ? c.nextActionAt.slice(0, 10) : null; } },
