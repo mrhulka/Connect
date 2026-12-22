@@ -1078,10 +1078,9 @@ RB.connectForm = (function () {
 
     shell(schoolName + ' · connect',
       (prev
-        ? '<div class="prev-connect"><div class="pc-label">Previous connect</div>' +
-        U.esc([prev.at ? U.fmtDate(prev.at.slice(0, 10)) : 'undated', prev.mode,
-        prev.response, prev.nextAction ? 'next: ' + prev.nextAction : null]
-          .filter(Boolean).join(' · ')) + '</div>'
+        ? '<p class="prev-connect">Last time, ' + U.esc(prev.at ? U.fmtDate(prev.at.slice(0, 10)) : 'undated') + ': ' +
+        U.esc([prev.mode, prev.response].filter(Boolean).join(', ')) +
+        (prev.nextAction ? '. Next was ' + U.esc(prev.nextAction.toLowerCase()) + '.' : '.') + '</p>'
         : '') +
       '<form id="f">' +
 
@@ -1104,7 +1103,6 @@ RB.connectForm = (function () {
       '<div id="blocker-step" hidden></div>' +
 
       '<div class="cx-step" id="next-step"><h3>Next action</h3>' +
-      '<p class="field-hint" style="margin:-6px 0 12px">No connect is complete until action, owner and follow-up date are captured.</p>' +
       '<div class="field-row">' +
       UI.field('Action', UI.select('nextAction', V.nextAction, null, { placeholder: 'Select action', required: true })) +
       UI.field('Owner', UI.select('nextActionOwner', owners(), RB.auth.user().ownerKey, { required: true })) +
@@ -1114,7 +1112,15 @@ RB.connectForm = (function () {
       '<div class="cx-step"><h3>Pipeline stage</h3>' +
       UI.choice('stage', V.stage, null, { tight: true }) + '</div>' +
 
-      '<div class="cx-step" id="commercial"><h3>Expected deal size &amp; closure</h3>' +
+      UI.field('Remarks', '<input class="input" name="remarks" placeholder="Optional">') +
+
+      // Deal size and closure, folded when the deal already carries them: the
+      // line under the heading says what is set, one tap opens it to change.
+      '<details class="cx-step cx-more" id="commercial"' + (v && v.current != null && v.expectedClosure ? '' : ' open') + '>' +
+      '<summary><h3>Deal size and closure</h3>' +
+        (v && v.current != null ? '<span class="cx-more-sub">' + U.esc(U.money(v.current) +
+          (v.expectedClosure ? ', closing ' + U.fmtDate(v.expectedClosure.slice(0, 10)) : '') +
+          (v.probability != null ? ', ' + v.probability + '% likely' : '')) + '</span>' : '') + '</summary>' +
       '<div class="field-row">' +
       UI.field('Expected deal size (₹)', '<input class="input" type="number" name="expectedValue" min="0" step="any" inputmode="decimal" value="' +
         (v && v.current != null ? v.current : (d.opportunity ? d.opportunity.initialPotential : '')) + '">') +
@@ -1129,15 +1135,14 @@ RB.connectForm = (function () {
       '</div>' +
       kitBandFields() +
       '<p class="field-hint" id="floor-hint"></p>' +
-      UI.field('Remarks', '<input class="input" name="remarks" placeholder="Optional">') +
-      '</div>' +
+      '</details>' +
 
       '<div id="close-wrap"></div>' +
       '<div id="place-why"></div>' +
 
       '<div class="modal-actions">' +
       '<button type="submit" class="btn btn-primary btn-lg btn-block">' +
-      (isNew ? 'Save lead' : 'Save school + opportunity') + '</button></div>' +
+      (isNew ? 'Save lead' : 'Save connect') + '</button></div>' +
       '</form>',
       function (host) {
         var blockerStep = host.querySelector('#blocker-step');
@@ -1230,6 +1235,11 @@ RB.connectForm = (function () {
 
         var form = host.querySelector('#f');
         wireFloor(form);
+        // A required field inside the folded section opens it, so the browser can show what is missing.
+        form.addEventListener('invalid', function (e) {
+          var fold = e.target.closest && e.target.closest('details');
+          if (fold) fold.open = true;
+        }, true);
         form.addEventListener('submit', function (e) {
           e.preventDefault();
           submit(UI.values(this), this);

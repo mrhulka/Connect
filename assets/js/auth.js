@@ -20,6 +20,8 @@ RB.auth = (function () {
    *               U.money() masks every amount and the Excel export drops its
    *               money columns. The money-led tabs are off with it.
    *  outsight   - Sajesh, Yash. Everything the CEO sees, minus Settings.
+   *  ops        - Manish, operations head. Every school's won and closing
+   *               deals, to plan delivery. Sells nothing, logs nothing.
    *  ceo        - Parth. Everything, and the only role that can change
    *               settings (people, rate card, targets).
    *
@@ -58,6 +60,11 @@ RB.auth = (function () {
       editAny: true,
       manageSettings: false
     },
+    ops: {
+      scope: 'all', sell: false, leads: false, calls: false, ops: true,
+      ceoDashboard: false, teamBoard: false, money: true, teamRollup: false,
+      exportOwn: true, exportAll: true, editAny: false, manageSettings: false
+    },
     outsight: {
       scope: 'all',
       ceoDashboard: true,
@@ -83,7 +90,7 @@ RB.auth = (function () {
     }
   };
 
-  var ROLE_LABEL = { caller: 'Robobox Caller', sales: 'Sales', sales_head: 'Head of Sales', outsight: 'Outsight', ceo: 'CEO' };
+  var ROLE_LABEL = { caller: 'Robobox Caller', sales: 'Sales', sales_head: 'Head of Sales', outsight: 'Outsight', ops: 'Operations', ceo: 'CEO' };
 
   function signIn(userId, pin) {
     var u = RB.store.userById(userId);

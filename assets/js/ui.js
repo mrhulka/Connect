@@ -167,6 +167,19 @@ RB.ui = (function () {
   }
   function stats(items) { return '<div class="kpis">' + items.join('') + '</div>'; }
 
+  /* One row of figures: the few numbers a screen leads with, read in a glance
+   * instead of a stack of tiles. A figure with onClick is a button and keeps
+   * the data-stat hook the tile had. tone: 'bad' | 'brand' | undefined. */
+  function strip(items) {
+    return '<div class="strip">' + items.filter(Boolean).map(function (o) {
+      var tag = o.onClick ? 'button' : 'div';
+      return '<' + tag + ' class="strip-cell' + (o.tone ? ' is-' + o.tone : '') + '"' +
+        (o.onClick ? ' type="button" data-stat="' + U.esc(o.onClick) + '"' : '') + '>' +
+        '<span class="strip-value">' + U.esc(o.value) + '</span>' +
+        '<span class="strip-label">' + U.esc(o.label) + '</span></' + tag + '>';
+    }).join('') + '</div>';
+  }
+
   function head(title, sub, actions) {
     return '<div class="page-head"><div><h1>' + U.esc(title) + '</h1>' +
       (sub ? '<p>' + U.esc(sub) + '</p>' : '') + '</div>' +
@@ -440,7 +453,7 @@ RB.ui = (function () {
   }
 
   return {
-    toast: toast, modal: modal, closeModal: closeModal, stat: stat, stats: stats,
+    toast: toast, modal: modal, closeModal: closeModal, stat: stat, stats: stats, strip: strip,
     head: head, card: card, stageTag: stageTag, interestTag: interestTag,
     select: select, field: field, choice: choice, bindChoices: bindChoices,
     values: values, bindDatePickers: bindDatePickers, table: table, oppColumns: oppColumns, drill: drill,

@@ -29,19 +29,33 @@ RB.app = (function () {
     'market':    { label: 'Market',        icon: UI.icon('market'), group: 'Command centre', need: 'ceoDashboard', render: RB.ceo.market },
     'win':       { label: 'Win',           icon: UI.icon('win'), group: 'Command centre', need: 'ceoDashboard', render: RB.ceo.win },
 
+    /* Operations: delivery of what has been won. */
+    'ops':       { label: 'Delivery',      icon: UI.icon('tasks'), group: 'Operations', need: 'ops', render: RB.views.ops },
+
     /* Settings is the CEO's alone: the people, the rate card, the targets. */
     'settings': { label: 'Settings', icon: UI.icon('settings'), group: 'Account', render: settings }
   };
 
+  /* Outsight (Sajesh) watches the business and does not sell: the selling
+   * pages and Log Connect are not his, so his app is the command centre. */
+  function watcher() {
+    var u = RB.auth.user();
+    return !!u && (u.role === 'outsight' || u.role === 'ops' || (u.name && u.name.indexOf('. Outsider') !== -1));
+  }
   function allowed(r) {
     var route = ROUTES[r];
+    if (route && watcher() && route.group === 'Sell') return false;
+    // Delivery is the operations head's page (Outsight's every-permission shortcut would otherwise open it).
+    if (route && route.need === 'ops' && RB.auth.user().role !== 'ops') return false;
     return !!route && (!route.need || RB.auth.can(route.need));
   }
   function defaultRoute() {
-    return RB.auth.can('ceoDashboard') ? 'business' : 'day';
+    var r = RB.auth.user() && RB.auth.user().role;
+    return r === 'ops' ? 'ops' : RB.auth.can('ceoDashboard') ? 'business' : 'day';
   }
 
   function nav() {
+    document.body.classList.toggle('no-log', watcher());
     var ts = M.tasks(RB.auth.user().id);
     var badges = {
       day: ts.filter(function (t) { return t.bucket === 'Overdue'; }).length,
@@ -93,6 +107,7 @@ RB.app = (function () {
    * which opens the same rail as a sheet. Same routes, same permissions. */
   function tabbar(badges) {
     var want = RB.auth.user().role === 'caller' ? ['day', 'calls', 'teamcal']
+      : RB.auth.user().role === 'ops' ? ['ops']
       : RB.auth.can('ceoDashboard') ? ['business', 'sales', 'schools'] : ['day', 'tasks', 'leads'];
     var tabs = want.filter(allowed);
     var short = { calls: 'Connects', teamcal: 'Calendar', leads: 'Leads', calendar: 'Calendar', day: 'Today', tasks: 'Tasks', schools: 'Schools', business: 'Business', sales: 'Sales' };
@@ -465,6 +480,7 @@ RB.app = (function () {
     { id: 'sales',      label: 'Sales' },
     { id: 'sales_head', label: 'Head of Sales' },
     { id: 'outsight',   label: 'Outsight' },
+    { id: 'ops',        label: 'Operations' },
     { id: 'caller',     label: 'Robobox Caller' }
   ];
 
@@ -477,7 +493,11 @@ RB.app = (function () {
           U.esc([u.designation || RB.auth.roleLabel(u.role), u.region, u.ownerKey]
                   .filter(Boolean).join(' · ')) + '</small></span>' +
           '<span class="spacer"></span>' +
-          '<span class="tag">' + U.esc(RB.auth.roleLabel(u.role)) + '</span>' +
+          (u.role === 'ceo' ? '<span class="tag">' + U.esc(RB.auth.roleLabel(u.role)) + '</span>'
+            : '<select class="input input-sm person-role" data-user-role="' + U.esc(u.id) + '" aria-label="Role of ' + U.esc(u.name) + '">' +
+              ROLE_CHOICES.map(function (r) {
+                return '<option value="' + r.id + '"' + (r.id === u.role ? ' selected' : '') + '>' + U.esc(r.label) + '</option>';
+              }).join('') + '</select>') +
           (u.role === 'ceo' ? ''
             : '<button class="icon-btn btn-sm" data-drop-user="' + U.esc(u.id) + '" ' +
               'title="Remove ' + U.esc(u.name) + '" aria-label="Remove ' + U.esc(u.name) + '">&times;</button>') +
@@ -493,7 +513,7 @@ RB.app = (function () {
       '<div class="row wrap"><button class="btn btn-primary" type="submit">Add person</button>' +
       '<span class="field-hint">They sign in with their first name in lower case as the access code. ' +
       'Sales sees their own schools; Head of Sales sees the team without the money; ' +
-      'Outsight sees everything except this page; the Robobox Caller logs calls to new schools and sees Leads.</span></div></form>');
+      'Outsight sees everything except this page; Operations sees won and closing deals to plan delivery; the Robobox Caller logs calls to new schools and sees Leads.</span></div></form>');
   }
 
   function bindTeam(host) {
@@ -515,6 +535,12 @@ RB.app = (function () {
       refresh();
     });
 
+    host.querySelectorAll('[data-user-role]').forEach(function (sel) {
+      sel.addEventListener('change', function () {
+        var u = RB.store.updateUser(sel.getAttribute('data-user-role'), { role: sel.value });
+        if (u) UI.toast(u.name + ' is now ' + RB.auth.roleLabel(u.role) + '. It applies at their next sign-in.');
+      });
+    });
     host.querySelectorAll('[data-drop-user]').forEach(function (b) {
       b.addEventListener('click', function () {
         var u = RB.store.userById(b.getAttribute('data-drop-user'));
@@ -746,6 +772,7 @@ RB.app = (function () {
   }
 
   function init() {
+    document.documentElement.classList.add('js');
     RB.charts.initTooltip();
     initTheme();
     RB.store.load().then(start).catch(function (err) {

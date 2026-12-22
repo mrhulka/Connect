@@ -42,54 +42,66 @@ RB.views = (function () {
     if (me().role === 'caller') return callerDay(host);
     var key = myKey();
     var sc = M.scorecard({ ownerKey: key, range: M.RANGES()['Today'] });
-    var all = M.scorecard({ ownerKey: key });
     var ts = M.tasks(me().id);
     var buckets = { Overdue: [], Today: [], Upcoming: [] };
     ts.forEach(function (t) { buckets[t.bucket].push(t); });
     var newLeads = ts.filter(function (t) { return t.leadId; }).length;
 
+    // The day reads top to bottom: how it stands, then what to do next.
+    // Business in Play and Won live on My performance, where they are earned.
     host.innerHTML =
-      UI.head('Hello, ' + me().name,
-              U.fmtDate(U.iso(U.today())) + ' · tell the system what you just did.') +
-
-      UI.stats([
-        UI.stat({ cls: 'stat-brand', label: 'Connects today', value: U.count(sc.totalConnects),
-                  foot: sc.newConnects + ' new · ' + sc.reconnects + ' reconnect' }),
-        UI.stat({ label: 'Overdue', value: U.count(buckets.Overdue.length),
-                  cls: buckets.Overdue.length ? 'stat-red' : '', footBad: !!buckets.Overdue.length,
-                  foot: buckets.Overdue.length ? 'needs attention today' : 'all clear',
-                  onClick: 'overdue' }),
-        UI.stat({ label: 'Due today', value: U.count(buckets.Today.length), onClick: 'today' }),
-        UI.stat({ label: 'New leads', value: U.count(newLeads), onClick: 'leads',
-                  cls: newLeads ? 'stat-brand' : '', foot: newLeads ? 'from the Robobox Caller' : 'none waiting' }),
-        UI.stat({ cls: 'stat-hero', label: 'Business in Play', value: U.money(all.activePipeline),
-                  foot: all.activeCount + ' opportunities' }),
-        UI.stat({ label: 'Business Won', value: U.money(all.closedRevenue),
-                  foot: all.wonCount + ' won' })
+      UI.head('Hello, ' + me().name, U.fmtDate(U.iso(U.today()))) +
+      UI.strip([
+        { label: 'overdue', value: U.count(buckets.Overdue.length), tone: buckets.Overdue.length ? 'bad' : '', onClick: 'overdue' },
+        { label: 'due today', value: U.count(buckets.Today.length), onClick: 'today' },
+        newLeads ? { label: newLeads === 1 ? 'new lead' : 'new leads', value: U.count(newLeads), tone: 'brand', onClick: 'leads' } : null,
+        { label: sc.totalConnects === 1 ? 'connect today' : 'connects today', value: U.count(sc.totalConnects) }
       ]) +
-
-      (buckets.Overdue.length ? '<div class="section-title">Overdue</div>' + taskList(buckets.Overdue) : '') +
-      '<div class="section-title">Today</div>' +
-      (buckets.Today.length ? taskList(buckets.Today) : '<div class="empty">Nothing due today.</div>') +
-      (buckets.Upcoming.length ? '<div class="section-title">Coming up</div>' + taskList(buckets.Upcoming.slice(0, 8)) : '');
+      taskGroup('Today', buckets.Today, 8, 'Nothing due today.') +
+      taskGroup('Overdue', buckets.Overdue, 5) +
+      taskGroup('Coming up', buckets.Upcoming, 5, null, true);
     bindTasks(host);
     bindStats(host, { overdue: ['Overdue', buckets.Overdue], today: ['Due today', buckets.Today] }, true);
     var lb = host.querySelector('[data-stat="leads"]');
     if (lb) lb.addEventListener('click', function () { RB.app.go('leads'); });
+    var all = host.querySelector('[data-all-tasks]');
+    if (all) all.addEventListener('click', function () { RB.app.go('tasks'); });
   }
 
+  /* A group of tasks: the first few, and the rest one tap away. */
+  function taskGroup(title, tasks, show, empty, toTasks) {
+    if (!tasks.length && !empty) return '';
+    var head = '<div class="section-title">' + U.esc(title) + (tasks.length ? '<span class="st-sub">' + tasks.length + '</span>' : '') + '</div>';
+    if (!tasks.length) return head + '<div class="empty">' + U.esc(empty) + '</div>';
+    var rest = tasks.length - show;
+    return head + '<div class="tasks">' + taskList(tasks.slice(0, show)) + '</div>' +
+      (rest > 0
+        ? (toTasks
+            ? '<button type="button" class="more-link" data-all-tasks="1">See all ' + tasks.length + ' in Tasks</button>'
+            : '<details class="more"><summary>Show ' + rest + ' more</summary><div class="tasks">' + taskList(tasks.slice(show)) + '</div></details>')
+        : '');
+  }
+
+  /* One row per task: the school, what to do, when. Tapping the row logs the
+   * connect; the small button beside it opens the school. */
   function taskList(tasks) {
     return tasks.map(function (t) {
+      var parts = String(t.title || '').split(' — ');
+      var what = parts.length > 1 ? parts[0] : '', where = parts.length > 1 ? parts.slice(1).join(' — ') : parts[0];
+      var when = t.due ? U.fmtDate(t.due.slice(0, 10)) + (t.due.slice(11, 16) && t.due.slice(11, 16) !== '11:00' ? ', ' + t.due.slice(11, 16) : '') : 'No date';
+      var hook = !t.leadId ? ' data-log-opp="' + U.esc(t.opportunityId) + '"'
+        : t.lead.state === 'Callback' ? ' data-call-again="' + U.esc(t.leadId) + '"'
+        : ' data-take-lead="' + U.esc(t.leadId) + '"';
+      var verb = !t.leadId ? 'Log connect' : t.lead.state === 'Callback' ? 'Call again' : 'Take lead';
       return '<div class="task ' + (t.bucket === 'Overdue' ? 'overdue' : t.bucket === 'Today' ? 'today' : '') + '">' +
-        '<div class="task-main"><strong>' + U.esc(t.title) + '</strong>' +
-        '<small>' + U.esc([t.offering, t.due ? U.fmtDate(t.due.slice(0, 10)) + ' ' + t.due.slice(11, 16) : 'no date',
-                           t.value != null ? U.money(t.value) : null].filter(Boolean).join(' · ')) + '</small></div>' +
-        '<div class="task-right">' +
-        '<button class="btn btn-sm" data-open-school="' + U.esc(t.schoolId) + '">School</button>' +
-        (!t.leadId ? '<button class="btn btn-dark btn-sm" data-log-opp="' + U.esc(t.opportunityId) + '">Connect</button>'
-          : t.lead.state === 'Callback' ? '<button class="btn btn-dark btn-sm" data-call-again="' + U.esc(t.leadId) + '">Call again</button>'
-          : '<button class="btn btn-dark btn-sm" data-take-lead="' + U.esc(t.leadId) + '">Take lead</button>') +
-        '</div></div>';
+        '<button type="button" class="task-main"' + hook + ' aria-label="' + U.esc(verb + ': ' + where) + '">' +
+          '<strong>' + U.esc(where) + '</strong>' +
+          '<span class="task-meta"><span>' + U.esc(what || verb) + '</span><span>' + U.esc(when) + '</span>' +
+            (t.value != null ? '<span>' + U.esc(U.money(t.value)) + '</span>' : '') + '</span>' +
+        '</button>' +
+        '<button type="button" class="task-school" data-open-school="' + U.esc(t.schoolId) + '" aria-label="Open ' + U.esc(where) + '">' +
+          UI.icon('schools') + '</button>' +
+        '</div>';
     }).join('');
   }
 
@@ -118,6 +130,72 @@ RB.views = (function () {
         if (asTasks) UI.drill(hit[0], hit[1].map(function (t) { return t.view; }).filter(Boolean));
         else UI.drill(hit[0], hit[1]);
       });
+    });
+  }
+
+  /* ======================================================== OPERATIONS ==== */
+  /* The operations head runs delivery, not sales: what has been won and has
+   * to be set up, what is about to close so it can be planned for, and the
+   * demos and meetings the team has this week (kits, people, travel). Read
+   * only; every row opens its school. */
+  function ops(host) {
+    var vs = M.views();
+    var won = U.sortBy(vs.filter(function (v) { return v.status === 'Won'; }),
+      function (v) { return v.opp.closedAt || ''; }, 'desc');
+    var soon = U.sortBy(vs.filter(function (v) {
+      return v.status === 'Open' && (/closing|negotiation/i.test(v.stage || '') || (v.probability || 0) >= 70);
+    }), function (v) { return v.expectedClosure || '9999'; }, 'asc');
+    var today = U.iso(U.today()), week = U.addDays(today, 7);
+    var visits = U.sortBy(vs.filter(function (v) {
+      var d = v.nextActionAt ? v.nextActionAt.slice(0, 10) : null;
+      return v.status === 'Open' && d && d >= today && d <= week && /demo|meeting|visit/i.test(v.nextAction || '');
+    }), function (v) { return v.nextActionAt; }, 'asc');
+    var byOffer = {};
+    won.forEach(function (v) { var k = v.opp.offering || 'Not set'; byOffer[k] = (byOffer[k] || 0) + 1; });
+
+    function row(v, when, extra) {
+      return '<div class="task">' +
+        '<button type="button" class="task-main" data-open-school="' + U.esc(v.opp.schoolId) + '">' +
+          '<strong>' + U.esc(v.school ? v.school.name : 'Unknown school') + '</strong>' +
+          '<span class="task-meta"><span>' + U.esc(v.opp.offering || 'Offering not set') + '</span>' +
+            (v.school && v.school.students ? '<span>' + U.esc(U.count(v.school.students)) + ' students</span>' : '') +
+            (v.school && v.school.region ? '<span>' + U.esc(v.school.region) + '</span>' : '') +
+            (when ? '<span>' + U.esc(when) + '</span>' : '') + '</span>' +
+        '</button>' +
+        '<div class="att-row-side"><span class="att-row-val">' + U.esc(U.money(v.current)) + '</span>' +
+          '<span class="att-row-owner">' + U.esc(extra || v.owner || '') + '</span></div>' +
+      '</div>';
+    }
+    function list(title, sub, rows, render, empty) {
+      return '<div class="section-title">' + U.esc(title) + '<span class="st-sub">' + U.esc(sub) + '</span></div>' +
+        (rows.length ? '<div class="tasks">' + rows.slice(0, 12).map(render).join('') + '</div>' +
+          (rows.length > 12 ? '<details class="more"><summary>Show ' + (rows.length - 12) + ' more</summary><div class="tasks">' +
+            rows.slice(12).map(render).join('') + '</div></details>' : '')
+          : '<div class="empty">' + U.esc(empty) + '</div>');
+    }
+
+    host.innerHTML = UI.head('Delivery', 'What has been won and has to be set up, and what is coming next.') +
+      UI.strip([
+        { label: won.length === 1 ? 'deal won, to deliver' : 'deals won, to deliver', value: U.count(won.length) },
+        { label: 'won value', value: U.money(U.sum(won, function (v) { return v.current || 0; })) },
+        { label: 'about to close', value: U.count(soon.length), tone: soon.length ? 'brand' : '' },
+        { label: 'demos and meetings this week', value: U.count(visits.length) }
+      ]) +
+      (won.length ? '<div class="att-mix">' + Object.keys(byOffer).sort(function (a, b) { return byOffer[b] - byOffer[a]; }).map(function (k) {
+        return '<span class="att-chip tone-grey">' + U.esc(k) + '<b>' + byOffer[k] + '</b></span>';
+      }).join('') + '</div>' : '') +
+      list('Won, to deliver', 'newest first', won, function (v) {
+        return row(v, v.opp.closedAt ? 'Won ' + U.fmtDate(v.opp.closedAt.slice(0, 10)) : 'Won');
+      }, 'Nothing won yet. Won deals land here, ready to set up.') +
+      list('About to close', 'closing stage or 70% likely; plan ahead', soon, function (v) {
+        var c = v.expectedClosure ? v.expectedClosure.slice(0, 10) : null;
+        return row(v, (v.stage || '') + (c ? (c < today ? ', closing date ' + U.fmtDate(c) + ' has passed' : ', by ' + U.fmtDate(c)) : ''));
+      }, 'Nothing is close to closing right now.') +
+      list('This week', 'demos, meetings and visits the team has lined up', visits, function (v) {
+        return row(v, (v.nextAction || '') + ', ' + U.fmtDate(v.nextActionAt.slice(0, 10)));
+      }, 'No demos or meetings lined up for the next 7 days.');
+    host.querySelectorAll('[data-open-school]').forEach(function (b) {
+      b.addEventListener('click', function () { school(b.getAttribute('data-open-school')); });
     });
   }
 
@@ -295,21 +373,24 @@ RB.views = (function () {
       return v.owner === myKey() && v.status !== 'Open';
     });
 
-    host.innerHTML = UI.head('My tasks', 'Generated from your Connects. Finish one by logging the next Connect.') +
-      ['Overdue', 'Today', 'Upcoming'].map(function (k) {
-        return '<div class="section-title">' + k + ' · ' + b[k].length + '</div>' +
-          (b[k].length ? taskList(b[k]) : '<div class="empty">Nothing ' + k.toLowerCase() + '.</div>');
-      }).join('') +
-      '<div class="section-title">Closed · ' + closed.length + '</div>' +
+    host.innerHTML = UI.head('My tasks', 'Log the next connect to finish a task.') +
+      UI.strip([
+        { label: 'overdue', value: U.count(b.Overdue.length), tone: b.Overdue.length ? 'bad' : '' },
+        { label: 'today', value: U.count(b.Today.length) },
+        { label: 'coming up', value: U.count(b.Upcoming.length) }
+      ]) +
+      taskGroup('Overdue', b.Overdue, 10, 'Nothing overdue.') +
+      taskGroup('Today', b.Today, 10, 'Nothing due today.') +
+      taskGroup('Coming up', b.Upcoming, 10, 'Nothing coming up.') +
       (closed.length
-        ? closed.slice(0, 12).map(function (v) {
-            return '<div class="task"><div class="task-main"><strong>' +
-              U.esc(v.school.name) + ' — ' + U.esc(v.opp.offering || '') + '</strong>' +
-              '<small>' + U.esc(v.stage + ' · ' + U.money(v.current) +
-                (v.opp.lossReason ? ' · ' + v.opp.lossReason : '')) + '</small></div>' +
+        ? '<details class="more more-block"><summary>Closed deals <span class="st-sub">' + closed.length + '</span></summary><div class="tasks">' +
+          closed.slice(0, 12).map(function (v) {
+            return '<div class="task"><div class="task-main is-static"><strong>' + U.esc(v.school.name) + '</strong>' +
+              '<span class="task-meta"><span>' + U.esc(v.opp.offering || '') + '</span><span>' + U.esc(U.money(v.current)) + '</span>' +
+              (v.opp.lossReason ? '<span>' + U.esc(v.opp.lossReason) + '</span>' : '') + '</span></div>' +
               '<div class="task-right">' + UI.stageTag(v) + '</div></div>';
-          }).join('')
-        : '<div class="empty">Nothing closed yet.</div>');
+          }).join('') + '</div></details>'
+        : '');
     bindTasks(host);
   }
 
@@ -657,7 +738,7 @@ RB.views = (function () {
   function userName(id) { var u = RB.store.userById(id); return u ? u.name : (id || '—'); }
 
   return {
-    myDay: myDay, myTasks: myTasks, myCalendar: myCalendar, myScorecard: myScorecard,
+    ops: ops, myDay: myDay, myTasks: myTasks, myCalendar: myCalendar, myScorecard: myScorecard,
     mySchools: mySchools, school: school, activity: activity, bindActivity: bindTasks,
     myCalls: myCalls, leads: leads, callerCard: callerCard, teamCalendar: teamCalendar, callerScore: callerScore
   };

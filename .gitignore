@@ -3,3 +3,6 @@
 
 # Server-only settings (the Google Maps key). Never commit.
 config.js
+
+# Hallmark working files: screenshots of real data. Never commit.
+.hallmark/

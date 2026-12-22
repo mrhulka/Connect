@@ -36,19 +36,18 @@ RB.ceo = (function () {
     });
   }
 
+  /* One navigation, the side menu (the tab bar on a phone): the page itself
+   * opens with its title, and Filters and Export sit at its right. The filter
+   * line shows only when a filter is on. */
   function frame(key, title, sub) {
     return UI.head(title, sub) +
-      '<div class="tabs">' + myTabs().map(function (t) {
-        return '<button type="button" data-tab="' + t.key + '" aria-pressed="' + (t.key === key) + '">' +
-          U.esc(t.label) + '</button>';
-      }).join('') + '</div>' +
       '<div class="toolbar">' +
         '<details class="filter-drop"' + (F.count() ? ' open' : '') + '>' +
           '<summary>Filters' + (F.count() ? ' <span class="filter-count">' + F.count() + '</span>' : '') + '</summary>' +
           F.bar(M.views(), F.CEO_KEYS) +
         '</details>' +
-        '<button class="btn btn-sm" id="x-export">↓ Export Excel</button>' +
-        '<span class="small muted">' + U.esc(F.describe()) + '</span>' +
+        '<button class="btn btn-sm" id="x-export">Export Excel</button>' +
+        (F.count() ? '<span class="small muted">' + U.esc(F.describe()) + '</span>' : '') +
       '</div>';
   }
 
@@ -241,6 +240,36 @@ RB.ceo = (function () {
     '</section>';
   }
 
+  /* The deals to act on first, one row each: the school, what is wrong, the
+   * value and whose it is. The panel's chips stay as the summary line; the
+   * full set and its export are a tap away. */
+  function attentionList(items, limit) {
+    var counts = {};
+    items.forEach(function (i) { counts[i.kind] = (counts[i.kind] || 0) + 1; });
+    return '<section class="att-list">' +
+      '<div class="section-title">Needs attention<span class="st-sub">' + U.count(items.length) + ' deals, ' +
+        U.esc(U.money(U.sum(items, function (i) { return i.v.current || 0; }))) + '</span>' +
+        '<span class="att-list-actions"><button type="button" class="btn btn-sm" data-att-export="1">Export</button>' +
+        '<button type="button" class="btn btn-sm" id="att-strip">See all</button></span></div>' +
+      '<div class="att-mix">' + ATT_ORDER.filter(function (k) { return counts[k]; }).map(function (k) {
+        return '<span class="att-chip tone-' + ATT_KIND[k].tone + '">' + UI.icon(ATT_KIND[k].icon) +
+          U.esc(ATT_KIND[k].label) + '<b>' + counts[k] + '</b></span>';
+      }).join('') + '</div>' +
+      '<div class="tasks">' + items.slice(0, limit).map(function (i) {
+        var v = i.v, k = ATT_KIND[i.kind] || ATT_KIND.stuck;
+        return '<div class="task att-row tone-' + k.tone + '">' +
+          '<button type="button" class="task-main"' + (v.school ? ' data-school="' + U.esc(v.school.id) + '"' : '') + '>' +
+            '<strong>' + U.esc(v.school ? v.school.name : 'Unknown school') + '</strong>' +
+            '<span class="task-meta"><span>' + U.esc(i.problem) + '</span><span>' + U.esc(i.action) + '</span></span>' +
+          '</button>' +
+          '<div class="att-row-side"><span class="att-row-val">' + U.esc(U.money(v.current)) + '</span>' +
+            '<span class="att-row-owner">' + U.esc(v.owner || 'Unassigned') + '</span></div>' +
+        '</div>';
+      }).join('') + '</div>' +
+      (items.length > limit ? '<button type="button" class="more-link" data-att-more="1">Show all ' + items.length + '</button>' : '') +
+    '</section>';
+  }
+
   function bindAttention(host, items) {
     function all() { UI.drill('Needs Action', items.map(function (i) { return i.v; })); }
     host.querySelectorAll('[data-att-more]').forEach(function (b) { b.addEventListener('click', all); });
@@ -338,18 +367,17 @@ RB.ceo = (function () {
           '<span class="jstep-v">' + U.esc(U.money(st.value)) + '</span></button>';
       }).join('') + '</div>' +
 
-      /* 3. What is stuck? */
-      '<div class="section-title">Business Health</div>' +
-      '<div class="kpis kpis-4">' + bands.map(function (h) {
-        return kpi(h.key, U.count(h.n), U.money(h.value) + ' · ' + h.note, 'h-' + h.key,
-                   // Colour only when there is something to act on - a red zero
-                   // means nothing.
-                   h.note, !h.n ? '' : h.key === 'Overdue' ? 'is-risk' : 'is-warn');
-      }).join('') + '</div>' +
+      /* 3. What is stuck, across every open deal: one row, each figure opens its deals. */
+      '<div class="section-title">Business health<span class="st-sub">across all open deals</span></div>' +
+      UI.strip(bands.map(function (h) {
+        // Colour only when there is something to act on - a red zero means nothing.
+        return { label: h.key.toLowerCase() + ', ' + U.money(h.value), value: U.count(h.n), onClick: 'h-' + h.key,
+                 tone: !h.n ? '' : h.key === 'Overdue' ? 'bad' : 'brand' };
+      })) +
 
-      /* 4. What needs action? */
-      (act.length ? attentionPanel(act, { limit: 6 })
-                  : '<div class="section-title">Needs Action</div><div class="empty">Nothing needs intervention today.</div>') +
+      /* 4. The few to act on first, as a list. */
+      (act.length ? attentionList(act, 8)
+                  : '<div class="section-title">Needs action</div><div class="empty">Nothing needs intervention today.</div>') +
 
       '<div class="section-title">Business by ' + BIZ[bizDim].toLowerCase() + '</div>' +
       '<div class="tabs">' + Object.keys(BIZ).map(function (k) {
@@ -499,16 +527,57 @@ RB.ceo = (function () {
     var att = M.needsAttention(vs, fit);
     var offer = M.performance(vs, 'offering', range);
 
+    var dayStrip = UI.strip([
+      { label: 'connects', value: U.count(U.sum(day, function (r) { return r.done.length; })) },
+      { label: 'opps created', value: U.count(U.sum(day, function (r) { return r.createdCount; })) },
+      { label: 'business moved', value: U.money(U.sum(day, function (r) { return r.movedValue; })) },
+      { label: 'location flags', value: U.count(flagged), tone: flagged ? 'bad' : '' },
+      { label: 'nobody logged', value: U.count(day.filter(function (r) { return !r.done.length; }).length) }
+    ]);
+    var silent = day.filter(function (r) { return !r.done.length; }).map(function (r) { return r.user.name; });
+
     host.innerHTML = frame('sales', 'Sales',
-      'Who is selling, what they did with their day, and whether business moved because of it.') +
-      attentionPanel(att, { compact: true, limit: 8 }) +
+      'What the team did today, whether business moved, and who is on target.') +
+      // The Business page carries Needs attention; the Head of Sales has no
+      // Business page, so his comes here.
+      (ceo ? '' : attentionPanel(att, { compact: true, limit: 8 })) +
+
+      '<div class="section-title">' + U.esc(U.fmtDate(date) + (date === U.iso(U.today()) ? ', today' : '')) + '</div>' +
+      dayStrip +
+      (silent.length ? '<p class="small muted day-silent">Nothing logged by ' + U.esc(silent.join(', ')) + '.</p>' : '') +
+      '<div class="day-grid">' +
+        '<div class="card day-cal">' +
+          UI.monthGrid({ month: month, selected: date, max: U.iso(U.today()),
+            get: function (iso) {
+              var n = perDay[iso] || 0;
+              return { n: n, title: n ? n + ' connect' + (n === 1 ? '' : 's') + ' logged' : 'Nothing logged' };
+            } }) +
+          (lastActive && lastActive !== date
+            ? '<div class="row" style="margin-top:12px"><button class="btn btn-sm" id="day-last">' +
+              'Last active day, ' + U.esc(U.fmtDate(lastActive)) + '</button></div>'
+            : '') +
+        '</div>' +
+        '<div class="card day-done">' +
+          '<div class="tabs">' + [{ id: '', name: 'Everyone', n: U.sum(day, function (r) { return r.done.length; }) }]
+            .concat(day.filter(function (r) { return r.done.length; }).map(function (r) { return { id: r.user.id, name: r.user.name, n: r.done.length }; }))
+            .map(function (x) {
+              return '<button type="button" data-who="' + U.esc(x.id) + '" aria-pressed="' + ((dayWho || '') === x.id) + '">' +
+                U.esc(x.name) + ' <span class="muted">' + x.n + '</span></button>';
+            }).join('') + '</div>' +
+          (RB.views.activity(day.filter(mine).reduce(function (a, r) { return a.concat(r.done); }, [])) ||
+            '<div class="empty">Nothing logged on this day.</div>') +
+          '<details class="more"><summary>Lined up for ' + U.esc(U.fmtDate(nextDay)) + ' <span class="st-sub">' + lined.length + '</span></summary>' +
+          (lined.length ? agenda(lined) : '<div class="empty">No next steps fall on this day.</div>') + '</details>' +
+        '</div>' +
+      '</div>' +
+      '<details class="more more-block"><summary>Each person, ' + U.esc(U.fmtDate(date)) + '</summary><div id="day"></div></details>' +
 
       teamTargets() +
 
       /* The Robobox Caller: the calls, and what they turned into. */
       RB.store.users().filter(function (u) { return ceo && u.role === 'caller'; }).map(function (u) {
-        return '<div class="section-title">' + U.esc(u.name) + '</div><div data-caller="' + U.esc(u.id) + '">' +
-          RB.views.callerCard(u.id, callRange) + '</div>';
+        return '<details class="more more-block"><summary>' + U.esc(u.name) + '</summary><div data-caller="' + U.esc(u.id) + '">' +
+          RB.views.callerCard(u.id, callRange) + '</div></details>';
       }).join('') +
 
       '<div class="section-title">Performance</div>' +
@@ -516,6 +585,8 @@ RB.ceo = (function () {
         return '<button type="button" data-dim="' + k + '" aria-pressed="' + (k === perfDim) + '">' +
           U.esc(dims[k]) + '</button>';
       }).join('') + '</div>' +
+      '<div id="perf"></div>' +
+      '<details class="more"><summary>Compare as bars</summary>' +
       '<div class="grid grid-2">' +
         UI.card('Business in Play', 'Open deals, ' + dims[perfDim].toLowerCase(),
           '<div id="perf-play">' + C.rank({ format: U.money, empty: 'No open deals in this view.',
@@ -533,54 +604,9 @@ RB.ceo = (function () {
               return { key: g.key, label: groupLabel(perfDim, g.key), value: g.movedValue,
                        foot: U.count(g.movedCount) + ' deal' + (g.movedCount === 1 ? '' : 's') + ' moved a step' };
             }) }) + '</div>') +
-      '</div>' +
-      '<div id="perf"></div>' +
+      '</div></details>' +
 
-      '<div class="section-title">Sales team day</div>' +
-      '<div class="grid grid-2">' +
-        UI.card('Pick a day', 'The number on a day is how many connects were logged on it',
-          UI.monthGrid({ month: month, selected: date, max: U.iso(U.today()),
-            get: function (iso) {
-              var n = perDay[iso] || 0;
-              return { n: n, title: n ? n + ' connect' + (n === 1 ? '' : 's') + ' logged' : 'Nothing logged' };
-            } }) +
-          (lastActive && lastActive !== date
-            ? '<div class="row" style="margin-top:12px"><button class="btn btn-sm" id="day-last">' +
-              'Jump to the last active day — ' + U.esc(U.fmtDate(lastActive)) + '</button></div>'
-            : '')) +
-        UI.card(U.fmtDate(date) + (date === U.iso(U.today()) ? ' · today' : ''),
-          U.count(U.sum(day, function (r) { return r.done.length; })) + ' connects logged by the team',
-          UI.stats([
-            UI.stat({ small: true, cls: 'stat-hero', label: 'Connects',
-                      value: U.count(U.sum(day, function (r) { return r.done.length; })) }),
-            UI.stat({ small: true, label: 'Opps created',
-                      value: U.count(U.sum(day, function (r) { return r.createdCount; })) }),
-            UI.stat({ small: true, label: 'Business Moved',
-                      value: U.money(U.sum(day, function (r) { return r.movedValue; })) }),
-            UI.stat({ small: true, label: 'Location flags',
-                      cls: flagged ? 'stat-red' : '', footBad: !!flagged,
-                      value: U.count(flagged), foot: flagged ? 'away, late or no location' : 'all visits check out' }),
-            UI.stat({ small: true, label: 'Nobody logged',
-                      value: U.count(day.filter(function (r) { return !r.done.length; }).length),
-                      foot: day.filter(function (r) { return !r.done.length; })
-                               .map(function (r) { return r.user.name; }).join(', ') || '—' })
-          ]) +
-          '<div class="section-title">What the team did</div>' +
-          '<div class="tabs">' + [{ id: '', name: 'Everyone', n: U.sum(day, function (r) { return r.done.length; }) }]
-            .concat(day.map(function (r) { return { id: r.user.id, name: r.user.name, n: r.done.length }; }))
-            .map(function (x) {
-              return '<button type="button" data-who="' + U.esc(x.id) + '" aria-pressed="' + ((dayWho || '') === x.id) + '">' +
-                U.esc(x.name) + ' · ' + x.n + '</button>';
-            }).join('') + '</div>' +
-          (RB.views.activity(day.filter(mine).reduce(function (a, r) { return a.concat(r.done); }, [])) ||
-            '<div class="empty">Nothing logged on this day.</div>') +
-          '<div class="section-title">Lined up for ' + U.esc(U.fmtDate(nextDay)) + '</div>' +
-          (lined.length ? agenda(lined) : '<div class="empty">No next steps fall on this day.</div>')) +
-      '</div>' +
-      '<p class="small muted">Click a person for their day in order.</p>' +
-      '<div id="day"></div>' +
-
-      '<div class="section-title">Opportunity type</div><div id="offer"></div>';
+      '';
 
     bind(host, function () { sales(host); }, function () {
       return [
@@ -663,7 +689,7 @@ RB.ceo = (function () {
       ])
     });
 
-    UI.table(host.querySelector('#offer'), {
+    if (host.querySelector('#offer')) UI.table(host.querySelector('#offer'), {
       rows: offer, rowId: function (g) { return g.key; }, sortKey: 'pipeline', pageSize: 10,
       onRowClick: function (k) {
         var grp = offer.filter(function (x) { return x.key === k; })[0];
@@ -816,23 +842,14 @@ RB.ceo = (function () {
 
     host.innerHTML = frame('market', 'Market',
       'Where Robobox is playing, who it is up against, and which segments are worth the effort.') +
-      attentionPanel(att, { compact: true, limit: 8 }) +
 
       '<div class="section-title">Reach</div>' +
-      UI.stats([
-        UI.stat({ cls: 'stat-hero', label: 'Schools on file', value: U.count(b.schoolsTapped), onClick: 'schools',
-                  foot: U.count(b.noOpportunity.length) + ' with no potential deal yet' }),
-        UI.stat({ label: 'Students represented', value: U.count(b.students), foot: 'counted once per school' }),
-        UI.stat({ label: 'No STEM lab yet', value: U.count(b.untapped.length),
-                  foot: 'confirmed untapped', onClick: 'untapped' }),
-        UI.stat({ label: 'In play at list price', value: list.value ? U.money(list.value) : '—',
-                  foot: list.value ? U.count(list.unpriced.length) + ' not priceable yet' : 'set the rate card in Settings',
-                  title: 'Rate-card price × (students ÷ base students) for open deals.' }),
-        UI.stat({ label: 'Market whitespace', value: b.untapped.length ? U.money(b.whitespace) : '—',
-                  foot: b.untapped.length
-                    ? U.count(b.untapped.length) + ' × ' + U.money(b.whitespaceBasis.value)
-                    : 'nobody has been asked yet',
-                  title: 'An assumption, not a measurement: untapped schools × the median deal on the books.' })
+      UI.strip([
+        { label: 'schools on file, ' + U.count(b.noOpportunity.length) + ' with no deal yet', value: U.count(b.schoolsTapped), onClick: 'schools' },
+        { label: 'students represented', value: U.count(b.students) },
+        { label: 'confirmed with no STEM lab', value: U.count(b.untapped.length), onClick: 'untapped' },
+        { label: list.value ? 'in play at list price' : 'list price: set the rate card in Settings', value: list.value ? U.money(list.value) : 'n/a' },
+        { label: b.untapped.length ? 'whitespace (an estimate)' : 'whitespace: nobody asked yet', value: b.untapped.length ? U.money(b.whitespace) : 'n/a' }
       ]) +
       (b.notAsked.length
         ? '<button type="button" class="action-item yellow" id="ask-lab">' +
@@ -1095,19 +1112,15 @@ RB.ceo = (function () {
 
     host.innerHTML = frame('win', 'Win',
       'What a Robobox win looks like, where revenue is stuck, and which schools to go after next.') +
-      attentionPanel(att, { compact: true, limit: 8 }) +
-
       '<div class="section-title">Sales speed</div>' +
-      UI.stats([
-        UI.stat({ cls: 'stat-hero', label: 'Avg. days to close',
-                  value: speed.avg == null ? '—' : Math.round(speed.avg) + 'd',
-                  foot: speed.n ? 'across ' + speed.n + ' won deals' : 'no business won yet',
-                  title: 'Average of (won date − the day the deal was created).' }),
-        UI.stat({ label: 'Fastest 10%', value: speed.fastest == null ? '—' : Math.round(speed.fastest) + 'd',
-                  foot: 'best-case realistic speed' }),
-        UI.stat({ label: 'Slowest 10%', value: speed.slowest == null ? '—' : Math.round(speed.slowest) + 'd',
-                  foot: '90th percentile' })
-      ]) +
+      // Three dashes say nothing: until a deal is won with its dates, one line says why.
+      (speed.n
+        ? UI.strip([
+            { label: 'days to close on average, across ' + speed.n + ' won', value: Math.round(speed.avg) + 'd' },
+            { label: 'fastest 10%', value: speed.fastest == null ? 'n/a' : Math.round(speed.fastest) + 'd' },
+            { label: 'slowest 10%', value: speed.slowest == null ? 'n/a' : Math.round(speed.slowest) + 'd' }
+          ])
+        : '<p class="small muted">No won deal has its dates yet, so there is no speed to show.</p>') +
       '<div class="tabs">' + Object.keys(dims).map(function (k) {
         return '<button type="button" data-cyc="' + k + '" aria-pressed="' + (k === cycleDim) + '">' +
           U.esc(dims[k]) + '</button>';
@@ -1155,15 +1168,6 @@ RB.ceo = (function () {
       '<div class="section-title">Schools that look like a Robobox win' +
         '<span class="st-sub">fit basis: ' + U.esc(fit.basis) +
         (fit.useWinRate ? '' : ' — switches to win rate after ' + fit.need + ' deals are won') + '</span></div>' +
-      '<div class="fitcards">' + looks.slice(0, 8).map(function (r) {
-        return '<button type="button" class="fitcard" data-fit="' + U.esc(r.school.id) + '">' +
-          '<span class="fit-score' + (r.fit >= 75 ? ' is-strong' : '') + '">' + r.fit + '</span>' +
-          '<span class="fit-body"><strong>' + U.esc(r.school.name) + '</strong>' +
-          '<small>' + U.esc([r.school.region, r.school.board,
-            r.school.students ? U.count(r.school.students) + ' students' : null].filter(Boolean).join(' · ')) + '</small>' +
-          '<span class="fit-meta">' + U.esc(U.money(r.value)) + ' · ' + U.esc(r.action) + '</span></span>' +
-        '</button>';
-      }).join('') + '</div>' +
       '<div id="look"></div>';
 
     bind(host, function () { win(host); }, function () {
